@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from zeroaid.config import Config, config_path, game_dir, load
+
+HOME = Path("/home/u")
+LLM = {"base_url": "http://localhost:8080/v1", "model": "m"}
+
+
+def test_game_dir_per_platform():
+    assert game_dir("darwin", {}, HOME) == HOME / "Library/Application Support/0ad"
+    assert game_dir("linux", {}, HOME) == HOME / ".local/share/0ad"
+    assert game_dir("linux", {"XDG_DATA_HOME": "/x"}, HOME) == Path("/x/0ad")
+    assert game_dir("win32", {}, HOME) == HOME / "Documents/My Games/0ad"
+
+
+def test_config_path_per_platform():
+    mac = HOME / "Library/Application Support/zeroaid/config.toml"
+    assert config_path("darwin", {}, HOME) == mac
+    assert config_path("linux", {}, HOME) == HOME / ".config/zeroaid/config.toml"
+    assert config_path("win32", {"APPDATA": "/ad"}, HOME) == Path("/ad/zeroaid/config.toml")
+
+
+def test_load_minimal_text_only_config(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('voice = false\n[llm]\nbase_url = "http://localhost:8080/v1"\nmodel = "q"\n')
+    cfg = load(path)
+    assert cfg.llm.model == "q"
+    assert cfg.tip_interval == 180
+    assert cfg.alerts.idle_min == 3
+
+
+def test_voice_requires_speech_endpoints():
+    with pytest.raises(ValidationError, match="stt"):
+        Config.model_validate({"llm": LLM})
+
+
+def test_api_key_comes_from_env_with_local_fallback(monkeypatch):
+    cfg = Config.model_validate({"voice": False, "llm": LLM | {"api_key_env": "ZA_KEY"}})
+    monkeypatch.delenv("ZA_KEY", raising=False)
+    assert cfg.llm.api_key() == "none"
+    monkeypatch.setenv("ZA_KEY", "secret")
+    assert cfg.llm.api_key() == "secret"
+
+
+def test_exchange_dir_honours_game_dir_override(tmp_path):
+    cfg = Config.model_validate({"voice": False, "game_dir": str(tmp_path), "llm": LLM})
+    assert cfg.exchange_dir() == tmp_path / "mods/user/moddata/zeroaid"

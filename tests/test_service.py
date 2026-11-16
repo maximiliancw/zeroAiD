@@ -101,3 +101,28 @@ def test_update_user_cfg_never_truncates_on_write_failure(tmp_path, monkeypatch)
     except OSError:
         pass
     assert cfg.read_text() == 'mod.enabledmods = "mod public"\n'
+
+
+def record_uninstall(monkeypatch, platform):
+    calls = []
+    monkeypatch.setattr(service.sys, "platform", platform)
+    monkeypatch.setattr(service.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    service.uninstall_service()
+    return calls
+
+
+def test_linux_uninstall_reloads_systemd_after_removing_units(monkeypatch):
+    assert record_uninstall(monkeypatch, "linux")[-1] == ["systemctl", "--user", "daemon-reload"]
+
+
+def test_windows_uninstall_stops_the_running_advisor(monkeypatch):
+    assert ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"] in record_uninstall(monkeypatch, "win32")
+
+
+def test_exe_inside_uv_cache_is_not_persistent(monkeypatch, tmp_path):
+    exe = tmp_path / "cache/some-env/bin/zeroaid"
+    monkeypatch.setattr(service.shutil, "which", lambda name: str(exe))
+    monkeypatch.setattr(service, "uv_cache_dir", lambda: tmp_path / "cache")
+    assert service.persistent_exe() is None
+    monkeypatch.setattr(service, "uv_cache_dir", lambda: tmp_path / "elsewhere")
+    assert service.persistent_exe() == exe

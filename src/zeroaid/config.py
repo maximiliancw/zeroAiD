@@ -66,7 +66,10 @@ class Config(BaseModel):
         return exchange_dir(self.game_dir or game_dir())
 
     def user_cfg(self) -> Path:
-        return self.game_dir / "config/user.cfg" if self.game_dir else game_config_file()
+        # Only macOS keeps the config inside the game's user-data folder.
+        if self.game_dir and sys.platform == "darwin":
+            return self.game_dir / "config/user.cfg"
+        return game_config_file()
 
 
 def game_dir(

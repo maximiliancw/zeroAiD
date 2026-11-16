@@ -72,3 +72,13 @@ def test_run_exits_when_already_running(tmp_path, monkeypatch, capsys):
         assert "already running" in capsys.readouterr().out
     finally:
         held.close()
+
+
+def test_uninstall_works_with_a_broken_config(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("voice = true\n")  # invalid: no [llm]
+    monkeypatch.setattr(service, "game_running", lambda: False)
+    monkeypatch.setattr(service, "uninstall_service", lambda: [])
+    monkeypatch.setattr("zeroaid.cli.game_dir", lambda: tmp_path / "game")
+    monkeypatch.setattr("zeroaid.cli.game_config_file", lambda: tmp_path / "user.cfg")
+    assert main(["--config", str(cfg), "uninstall"]) == 0

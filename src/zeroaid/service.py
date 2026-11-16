@@ -63,10 +63,23 @@ def acquire_lock(port: int | None = None) -> socket.socket | None:
     return sock
 
 
+def uv_cache_dir() -> Path | None:
+    """uv's cache folder, where uvx keeps its throwaway environments; None without uv."""
+    uv = shutil.which("uv")
+    try:
+        out = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True) if uv else None
+    except OSError:
+        return None
+    return Path(out.stdout.strip()) if out and out.returncode == 0 else None
+
+
 def persistent_exe() -> Path | None:
     """The installed zeroaid command, or None if missing or inside an ephemeral uvx cache."""
     found = shutil.which("zeroaid")
     if found is None or "archive-v" in found:
+        return None
+    cache = uv_cache_dir()
+    if cache and Path(found).resolve().is_relative_to(cache.resolve()):
         return None
     return Path(found)
 
@@ -129,7 +142,12 @@ def _commands(path: Path, start: bool) -> list[list[str]]:
         stop = ["launchctl", "bootout", domain, str(path)]
         return [stop, ["launchctl", "bootstrap", domain, str(path)]] if start else [stop]
     if sys.platform == "win32":
-        return [["cmd", "/c", str(path)]] if start else []
+        # Unverified: assumes the uv tool shim zeroaid.exe parents the Python process.
+        return (
+            [["cmd", "/c", str(path)]]
+            if start
+            else [["taskkill", "/F", "/T", "/IM", "zeroaid.exe"]]
+        )
     stop = ["systemctl", "--user", "stop", "zeroaid.service"]
     if start:
         return [
@@ -165,4 +183,6 @@ def uninstall_service() -> list[Path]:
         subprocess.run(cmd, capture_output=True)
     for path in files:
         path.unlink(missing_ok=True)
+    if sys.platform.startswith("linux"):
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
     return files

@@ -278,7 +278,10 @@ def install(path: Path) -> int:
 def uninstall(path: Path) -> int:
     if not _game_closed():
         return 1
-    cfg = load(path) if path.exists() else None
+    try:
+        cfg = load(path) if path.exists() else None
+    except ValueError:  # invalid TOML or config; a broken config must not block removal
+        cfg = None
     user_cfg = cfg.user_cfg() if cfg else game_config_file()
     for file in service.uninstall_service():
         print(f"Removed {file}")

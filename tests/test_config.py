@@ -59,6 +59,13 @@ def test_game_config_file_per_platform():
     assert game_config_file("win32", {"APPDATA": "/ad"}, HOME) == Path("/ad/0ad/config/user.cfg")
 
 
-def test_user_cfg_follows_game_dir_override(tmp_path):
+def test_user_cfg_follows_game_dir_override_only_on_macos(tmp_path, monkeypatch):
+    import zeroaid.config
+
     cfg = Config.model_validate({"voice": False, "game_dir": str(tmp_path), "llm": LLM})
+    monkeypatch.setattr(zeroaid.config.sys, "platform", "darwin")
     assert cfg.user_cfg() == tmp_path / "config/user.cfg"
+    # Linux and Windows keep user.cfg in the config folder, not next to the game data.
+    monkeypatch.setattr(zeroaid.config.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert cfg.user_cfg() == tmp_path / "xdg/0ad/config/user.cfg"

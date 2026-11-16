@@ -1,6 +1,6 @@
 ---
 id: zer-o0iv
-status: open
+status: closed
 deps: [zer-2fm3, zer-xp31]
 links: []
 created: 2026-11-16T02:36:37Z

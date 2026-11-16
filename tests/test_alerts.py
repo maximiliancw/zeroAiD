@@ -20,8 +20,8 @@ def run(alerts, *snaps):
     return keys
 
 
-def attack(seq):
-    return {"seq": seq, "time": 0.0, "type": "attack", "target": "House", "attacker": 2}
+def attack(seq, time=0.0):
+    return {"seq": seq, "time": time, "type": "attack", "target": "House", "attacker": 2}
 
 
 def test_label():
@@ -32,10 +32,10 @@ def test_label():
 def test_attack_alerts_once_per_event_with_cooldown():
     keys = run(
         fresh(),
-        snap(10, events=[attack(1)]),
-        snap(12, events=[attack(1)]),
-        snap(20, events=[attack(1), attack(2)]),
-        snap(41, events=[attack(2), attack(3)]),
+        snap(10, events=[attack(1, 10)]),
+        snap(12, events=[attack(1, 10)]),
+        snap(20, events=[attack(1, 10), attack(2, 20)]),
+        snap(41, events=[attack(2, 20), attack(3, 41)]),
     )
     assert keys == [["attack:House"], [], [], ["attack:House"]]
 
@@ -92,3 +92,10 @@ def test_consecutive_alerts_vary_wording():
 
 def test_minimal_snapshot_raises_nothing():
     assert Alerts(AlertConfig()).evaluate([{"v": 1, "seq": 1, "time": 0.0, "match": 1}]) == []
+
+
+def test_old_events_are_not_announced_after_restart():
+    old = attack(5) | {"time": 120.0}
+    fresh_attack = attack(6) | {"time": 590.0}
+    assert run(fresh(), snap(600, events=[old])) == [[]]
+    assert run(fresh(), snap(600, events=[old, fresh_attack])) == [["attack:House"]]

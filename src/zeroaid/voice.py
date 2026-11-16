@@ -21,6 +21,7 @@ PRIORITY = {"alert": 0, "answer": 1, "tip": 2}
 TIP_QUIET = 20.0  # seconds after an alert during which tips are dropped
 RATE = 16000
 MIN_SECONDS = 0.3
+NOT_HEARD = "I could not understand you, Sire. Speech recognition is unavailable."
 DTYPES = {1: "uint8", 2: "int16", 4: "int32"}
 
 
@@ -168,6 +169,7 @@ class Voice:
             text = self.transcribe(pcm)
         except Exception as e:  # endpoint failures must not kill the listener
             self._error("speech-to-text", e)
+            self.queue.put("answer", NOT_HEARD)
             return
         if text:
             log.info("question: %s", text)

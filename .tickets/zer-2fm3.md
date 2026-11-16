@@ -1,6 +1,6 @@
 ---
 id: zer-2fm3
-status: open
+status: closed
 deps: [zer-6yqo]
 links: []
 created: 2026-11-16T02:36:37Z

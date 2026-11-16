@@ -1,10 +1,13 @@
 """File exchange with the zeroaid mod: read state.json, write advice.json."""
 
 import json
+import logging
 import threading
 import time
 from collections import deque
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 VERSION = 1
 STALE_AFTER = 10.0  # seconds without a new snapshot
@@ -64,5 +67,8 @@ class Bridge:
             self._lines = self._lines[-KEEP_LINES:]
             data = {"v": VERSION, "session": self.session, "match": match, "lines": self._lines}
             tmp = self.folder / "advice.json.tmp"
-            tmp.write_text(json.dumps(data), encoding="utf-8")
-            tmp.replace(self.folder / "advice.json")
+            try:
+                tmp.write_text(json.dumps(data), encoding="utf-8")
+                tmp.replace(self.folder / "advice.json")
+            except OSError as e:  # e.g. Windows refuses the rename while the game reads the file
+                log.warning("could not write advice.json (retried on the next line): %s", e)

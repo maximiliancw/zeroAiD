@@ -66,6 +66,10 @@ Other keys: `hotkey` (default `"f8"`), `tip_interval` in game seconds (default 1
 
 Models with about 8B parameters or fewer suit 16 GB machines.
 
+Reasoning models (e.g. Qwen3 in thinking mode, DeepSeek-R1 distills) whose server leaves
+`<think>` blocks in the reply: add `reasoning = true` under `[llm]`, so answers are spoken only
+after the model has finished thinking.
+
 ## Privacy
 
 Questions, answers and timings are logged to `advisor.jsonl` next to the config file and never

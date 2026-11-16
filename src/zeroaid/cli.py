@@ -47,6 +47,7 @@ def record(bridge: Bridge, out: Path) -> None:
 
 
 UNAVAILABLE = "The advisor is unavailable, Sire. Alerts continue."
+CANNOT_ANSWER = "I cannot answer right now, Sire."
 STATUS = {
     "waiting": "Waiting for a 0 A.D. match with the zeroaid mod enabled.",
     "ok": "Connected to the match.",
@@ -102,21 +103,25 @@ class Runner:
             self.say("tip", text)
 
     def ask(self, question: str) -> None:
-        if not self.bridge.history:
+        # Runs in a worker: copy the history once, the main thread keeps appending to it.
+        history = list(self.bridge.history)
+        if not history:
             self.say("answer", "I cannot see the game yet, Sire.", chat=False)
             return
-        game_time = self.bridge.history[-1]["time"]
-        report = digest.render(self.bridge.history, list(self.recent))
+        was_failing = self._failing
 
         def answer() -> str:
+            report = digest.render(history, list(self.recent))
             sentences = []
-            for sentence in self.advisor.answer(question, report, game_time):
+            for sentence in self.advisor.answer(question, report, history[-1]["time"]):
                 sentences.append(sentence)
                 self.say("answer", sentence, chat=False)
             return " ".join(sentences)
 
         if text := self._guard(answer):
             self.bridge.post("answer", text)
+        elif was_failing:
+            self.say("answer", CANNOT_ANSWER, chat=False)
 
     def _guard(self, fn, *args):
         """Run an LLM call; on failure warn at most once a minute and tell the player once."""

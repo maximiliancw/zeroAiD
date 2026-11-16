@@ -65,3 +65,24 @@ def test_wav_bytes_roundtrip():
             16000,
             160,
         )
+
+
+def test_speech_to_text_failure_is_spoken():
+    from types import SimpleNamespace
+
+    from zeroaid.config import Endpoint, Speech
+    from zeroaid.voice import NOT_HEARD, Voice
+
+    q = SpeechQueue()
+    voice = Voice(
+        Endpoint(base_url="x", model="m"), Speech(base_url="x", model="m"), 1, "f8", q, print
+    )
+
+    def down(**kwargs):
+        raise ConnectionError("stt down")
+
+    voice.stt_client = SimpleNamespace(
+        audio=SimpleNamespace(transcriptions=SimpleNamespace(create=down))
+    )
+    voice._ask(b"\x00\x00" * 16000)
+    assert q.get(0) == ("answer", NOT_HEARD)

@@ -91,3 +91,15 @@ def test_post_drops_lines_from_previous_match(tmp_path):
     bridge.poll()
     bridge.post("alert", "new match")
     assert [line["text"] for line in advice(bridge)["lines"]] == ["new match"]
+
+
+def test_post_survives_a_locked_advice_file(tmp_path, monkeypatch):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1)
+    bridge.poll()
+
+    def locked(self, target):
+        raise PermissionError("file in use")
+
+    monkeypatch.setattr(type(tmp_path), "replace", locked)
+    bridge.post("alert", "still running")

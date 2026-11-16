@@ -2,8 +2,9 @@ import json
 
 from snapshots import snap
 
-from zeroaid.cli import UNAVAILABLE, Runner
+from zeroaid.cli import CANNOT_ANSWER, UNAVAILABLE, Runner
 from zeroaid.config import Config
+from zeroaid.voice import SpeechQueue
 
 
 class Immediate:
@@ -92,3 +93,25 @@ def test_new_match_resets_alerts(tmp_path):
     assert [kind for kind, _ in chat(r)] == ["alert"]
     assert r.bridge.history[-1]["match"] == 2
     assert len(r.alerts._last) == 1
+
+
+def test_render_failure_in_ask_is_reported_not_swallowed(tmp_path, monkeypatch):
+    r = runner(tmp_path, FakeAdvisor())
+    feed(r, snap(10))
+
+    def broken(*args):
+        raise RuntimeError("deque mutated during iteration")
+
+    monkeypatch.setattr("zeroaid.digest.render", broken)
+    r.ask("What now?")
+    assert chat(r) == [("answer", UNAVAILABLE)]
+
+
+def test_every_question_gets_a_spoken_reply_while_llm_is_down(tmp_path):
+    r = runner(tmp_path, FakeAdvisor(fail=True))
+    r.speech = SpeechQueue()
+    feed(r, snap(10))
+    r.ask("What now?")
+    r.ask("And now?")
+    spoken = [r.speech.get(0)[1] for _ in range(2)]
+    assert spoken == [UNAVAILABLE, CANNOT_ANSWER]

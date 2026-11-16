@@ -1,6 +1,6 @@
 ---
 id: zer-xp31
-status: open
+status: closed
 deps: [zer-a08y]
 links: []
 created: 2026-11-16T02:36:37Z

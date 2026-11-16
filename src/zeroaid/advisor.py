@@ -32,13 +32,14 @@ TIP_REQUEST = (
     "Give one tip for the next few minutes, or reply with exactly NONE if nothing important "
     "needs saying. Prefer NONE. Do not repeat alerts already given."
 )
-THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
 def visible(text: str) -> str:
-    """Drop reasoning blocks; hide an unfinished one until it closes."""
-    text = THINK.sub("", text)
+    """Drop reasoning: everything up to the last </think> (the opening tag may live in the
+    prompt template), and an unfinished <think> block."""
+    if (closed := text.rfind("</think>")) != -1:
+        text = text[closed + len("</think>") :]
     start = text.find("<think>")
     return (text if start == -1 else text[:start]).lstrip()
 
@@ -46,6 +47,7 @@ def visible(text: str) -> str:
 class Advisor:
     def __init__(self, endpoint: Endpoint, timeout: float, log_path: Path, client=None) -> None:
         self.model = endpoint.model
+        self.reasoning = endpoint.reasoning
         self.client = client or endpoint.client(timeout)
         self.log_path = log_path
 
@@ -68,6 +70,8 @@ class Advisor:
             if not chunk.choices:
                 continue
             raw += chunk.choices[0].delta.content or ""
+            if self.reasoning and "</think>" not in raw:
+                continue
             pending = visible(raw)[sent:]
             ends = list(SENTENCE_END.finditer(pending))
             if not ends:

@@ -41,6 +41,8 @@ TEMPLATES: dict[str, list[str]] = {
     ],
 }
 
+EVENT_FRESH = 10.0  # game seconds an event counts as news (snapshots arrive every 2 s)
+
 Candidate = tuple[str, float, str, dict]  # key, cooldown, template, fields
 
 
@@ -90,9 +92,10 @@ class Alerts:
 
         events = [e for e in snap.get("events", []) if e.get("seq", 0) > self._event_seq]
         self._event_seq = max([self._event_seq, *(e["seq"] for e in events)])
-        for target in sorted(
-            {e.get("target", "Unit") for e in events if e.get("type") == "attack"}
-        ):
+        # Older events are history (e.g. after a program restart), not news.
+        recent = [e for e in events if now - e.get("time", now) <= EVENT_FRESH]
+        attacked = {e.get("target", "Unit") for e in recent if e.get("type") == "attack"}
+        for target in sorted(attacked):
             yield f"attack:{target}", c.attack_cooldown, "attack", {"target": label(target)}
 
         for t in snap.get("threats", []):

@@ -14,6 +14,7 @@ class Endpoint(BaseModel):
     base_url: str
     model: str
     api_key_env: str = "OPENAI_API_KEY"
+    reasoning: bool = False  # LLM only: hold speech until the model closes </think>
 
     def api_key(self) -> str:
         # Local servers ignore the key, but the OpenAI client requires one.

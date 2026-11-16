@@ -67,3 +67,19 @@ def test_tip_none_and_think(tmp_path):
     entries = logged(tmp_path)
     assert [e["none"] for e in entries] == [True, True, False]
     assert entries[-1]["tokens_in"] == 100
+
+
+def test_visible_drops_reasoning_without_opening_tag():
+    assert (
+        visible("The user wants houses. </think>\n\nSire, build a house.") == "Sire, build a house."
+    )
+
+
+def test_reasoning_endpoint_holds_speech_until_think_closes(tmp_path):
+    completions = FakeCompletions(
+        chunks=["Let me think. The player", " is capped. </think>", "Build houses."]
+    )
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    endpoint = Endpoint(base_url="http://localhost/v1", model="m", reasoning=True)
+    adv = Advisor(endpoint, 15, tmp_path / "log.jsonl", client=client)
+    assert list(adv.answer("?", "# r", 1.0)) == ["Build houses."]

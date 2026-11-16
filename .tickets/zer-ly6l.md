@@ -1,6 +1,6 @@
 ---
 id: zer-ly6l
-status: open
+status: closed
 deps: [zer-o0iv]
 links: []
 created: 2026-11-16T02:36:37Z

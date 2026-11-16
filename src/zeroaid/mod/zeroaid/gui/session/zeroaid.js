@@ -265,9 +265,10 @@ function zeroAiDUpdate()
 // snapshot (same seq) tells the on-demand advisor the match is still open, so it does not exit.
 function zeroAiDHeartbeat()
 {
-	if (g_ZeroAiD.last && Date.now() - g_ZeroAiD.lastWrite >= 2 * g_ZeroAiD.interval)
-		Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last);
+	// Reschedule first: a failed write (e.g. a locked file on Windows) must not end the heartbeat.
 	setTimeout(zeroAiDHeartbeat, g_ZeroAiD.interval);
+	if (g_ZeroAiD.last && Date.now() - g_ZeroAiD.lastWrite >= 2 * g_ZeroAiD.interval)
+		try { Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last); } catch (e) {}
 }
 
 function zeroAiDTalk(down)

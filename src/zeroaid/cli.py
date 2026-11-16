@@ -299,7 +299,8 @@ def status() -> int:
     print(f"Advisor: {'idle, starts with the next match' if lock else 'running'}")
     if (log := service.log_file()) and log.exists():
         print(f"Last log lines ({log}):")
-        print("".join(log.read_text(errors="replace").splitlines(keepends=True)[-10:]), end="")
+        with log.open(errors="replace") as f:
+            print("".join(deque(f, maxlen=10)), end="")  # streams: the log is never rotated
     elif sys.platform.startswith("linux"):
         print("Log: journalctl --user -u zeroaid -n 20")
     return 0

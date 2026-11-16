@@ -115,3 +115,34 @@ def test_every_question_gets_a_spoken_reply_while_llm_is_down(tmp_path):
     r.ask("And now?")
     spoken = [r.speech.get(0)[1] for _ in range(2)]
     assert spoken == [UNAVAILABLE, CANNOT_ANSWER]
+
+
+class FakeVoice:
+    def __init__(self):
+        self.calls = []
+
+    def start_recording(self):
+        self.calls.append("start")
+
+    def stop_recording(self):
+        self.calls.append("stop")
+
+
+def test_talk_key_drives_recording(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    r.voice = FakeVoice()
+    r.on_talk(True, 0.0)
+    r.on_talk(None, 1.0)
+    r.on_talk(True, 1.5)
+    r.on_talk(False, 2.0)
+    r.on_talk(False, 2.5)
+    assert r.voice.calls == ["start", "stop"]
+
+
+def test_recording_stops_when_release_is_lost(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    r.voice = FakeVoice()
+    r.on_talk(True, 0.0)
+    r.on_talk(None, 10.0)
+    r.on_talk(None, 15.1)
+    assert r.voice.calls == ["start", "stop"]

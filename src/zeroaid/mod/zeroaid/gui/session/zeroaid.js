@@ -16,6 +16,7 @@ var g_ZeroAiD = {
 	"adviceSession": null,
 	"adviceSeq": 0,
 	"adviceWarned": false,
+	"talkSeq": 0,
 	"failed": false,
 	"optionsKey": "",
 	"options": { "build": [], "train": [] },
@@ -258,6 +259,16 @@ function zeroAiDUpdate()
 	}
 }
 
+function zeroAiDTalk(down)
+{
+	Engine.WriteJSONFile(g_ZeroAiD.dir + "talk.json", {
+		"v": g_ZeroAiD.version,
+		"match": g_ZeroAiD.match,
+		"seq": ++g_ZeroAiD.talkSeq,
+		"down": down
+	});
+}
+
 if (g_IsNetworked)
 	registerSimulationUpdateHandler(function zeroAiDDisabled() {
 		unregisterSimulationUpdateHandler(zeroAiDDisabled);
@@ -273,5 +284,14 @@ else
 	zeroAiDWatch("tribute", n => ({ "from": n.donator, "amounts": n.amounts }));
 	zeroAiDWatch("defeat", () => ({}));
 	zeroAiDWatch("won", () => ({}));
+	// Every letter key is bound by default; "Quote" (Ä on German keyboards) is free. Bound for
+	// this session only, and only if the player has not chosen a key in user.cfg.
+	if (!Engine.ConfigDB_GetValue("user", "hotkey.zeroaid.talk"))
+	{
+		Engine.ConfigDB_CreateValue("user", "hotkey.zeroaid.talk", "Quote");
+		Engine.ReloadHotkeys();
+	}
+	Engine.SetGlobalHotkey("zeroaid.talk", "Press", () => zeroAiDTalk(true));
+	Engine.SetGlobalHotkey("zeroaid.talk", "Release", () => zeroAiDTalk(false));
 	registerSimulationUpdateHandler(zeroAiDUpdate);
 }

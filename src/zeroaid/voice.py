@@ -1,6 +1,6 @@
 """Voice: push-to-talk questions, spoken advice, and the speech priority queue.
 
-sounddevice and pynput are imported inside functions so this module loads on machines without
+sounddevice is imported inside functions so this module loads on machines without
 PortAudio or a display (tests, servers).
 """
 
@@ -22,6 +22,7 @@ TIP_QUIET = 20.0  # seconds after an alert during which tips are dropped
 RATE = 16000
 MIN_SECONDS = 0.3
 NOT_HEARD = "I could not understand you, Sire. Speech recognition is unavailable."
+NO_MIC = "I cannot hear you, Sire. No microphone is available."
 DTYPES = {1: "uint8", 2: "int16", 4: "int32"}
 
 
@@ -78,45 +79,55 @@ def wav_bytes(pcm: bytes, rate: int = RATE) -> bytes:
     return buffer.getvalue()
 
 
-def hotkey_allowed() -> bool:
-    """False if macOS blocks the global key listener (Input Monitoring). Unverified elsewhere."""
-    from pynput import keyboard
-
-    listener = keyboard.Listener()
-    listener.start()
-    listener.wait()
-    allowed = getattr(listener, "IS_TRUSTED", True)
-    listener.stop()
-    return bool(allowed)
-
-
 class Voice:
     def __init__(
         self,
         stt: Endpoint,
         tts: Speech,
         timeout: float,
-        hotkey: str,
         queue: SpeechQueue,
         on_question: Callable[[str], object],
     ) -> None:
         self.stt, self.tts, self.queue, self.on_question = stt, tts, queue, on_question
         self.stt_client = stt.client(timeout)
         self.tts_client = tts.client(timeout)
-        self.hotkey_name = hotkey
         self._stream = None
         self._frames: list[bytes] = []
         self._last_error = -math.inf
 
     def start(self) -> None:
-        from pynput import keyboard
-
-        self.hotkey = getattr(keyboard.Key, self.hotkey_name.lower(), None) or (
-            keyboard.KeyCode.from_char(self.hotkey_name)
-        )
         threading.Thread(target=self._speak_forever, daemon=True).start()
-        self.listener = keyboard.Listener(on_press=self._press, on_release=self._release)
-        self.listener.start()
+
+    def start_recording(self) -> None:
+        """Open the microphone; called when the in-game talk key goes down."""
+        if self._stream is not None:
+            return
+        try:
+            import sounddevice as sd
+
+            self._frames = []
+            self._stream = sd.RawInputStream(
+                samplerate=RATE,
+                channels=1,
+                dtype="int16",
+                callback=lambda data, frames, when, status: self._frames.append(bytes(data)),
+            )
+            self._stream.start()
+        except Exception as e:  # no microphone or access denied: tell the player, keep running
+            self._stream = None
+            self._error("microphone", e)
+            self.queue.put("answer", NO_MIC)
+
+    def stop_recording(self) -> None:
+        """Close the microphone and ask the recorded question, if it is long enough."""
+        if self._stream is None:
+            return
+        stream, self._stream = self._stream, None
+        stream.stop()
+        stream.close()
+        pcm = b"".join(self._frames)
+        if len(pcm) >= MIN_SECONDS * RATE * 2:
+            threading.Thread(target=self._ask, args=(pcm,), daemon=True).start()
 
     def transcribe(self, pcm: bytes) -> str:
         result = self.stt_client.audio.transcriptions.create(
@@ -139,30 +150,6 @@ class Voice:
             with sd.RawOutputStream(samplerate=rate, channels=w.getnchannels(), dtype=dtype) as out:
                 while (frames := w.readframes(chunk)) and not self.queue.interrupt.is_set():
                     out.write(frames)
-
-    def _press(self, key) -> None:
-        if key != self.hotkey or self._stream is not None:
-            return  # other key, or key auto-repeat while recording
-        import sounddevice as sd
-
-        self._frames = []
-        self._stream = sd.RawInputStream(
-            samplerate=RATE,
-            channels=1,
-            dtype="int16",
-            callback=lambda data, frames, when, status: self._frames.append(bytes(data)),
-        )
-        self._stream.start()
-
-    def _release(self, key) -> None:
-        if key != self.hotkey or self._stream is None:
-            return
-        self._stream.stop()
-        self._stream.close()
-        self._stream = None
-        pcm = b"".join(self._frames)
-        if len(pcm) >= MIN_SECONDS * RATE * 2:
-            threading.Thread(target=self._ask, args=(pcm,), daemon=True).start()
 
     def _ask(self, pcm: bytes) -> None:
         try:

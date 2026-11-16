@@ -50,7 +50,6 @@ class Config(BaseModel):
     stt: Endpoint | None = None
     tts: Speech | None = None
     voice: bool = True
-    hotkey: str = "f8"
     tip_interval: float = 180
     llm_timeout: float = 15
     audio_timeout: float = 10

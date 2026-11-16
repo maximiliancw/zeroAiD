@@ -18,7 +18,7 @@ from zeroaid.advisor import Advisor
 from zeroaid.alerts import Alerts
 from zeroaid.bridge import Bridge
 from zeroaid.config import Config, config_path, exchange_dir, game_dir, load
-from zeroaid.voice import RATE, SpeechQueue, Voice, hotkey_allowed
+from zeroaid.voice import RATE, SpeechQueue, Voice
 
 log = logging.getLogger("zeroaid")
 ENABLE_HINT = "In 0 A.D.: Settings → Mod Selection → zeroaid → Enable → Save and Restart."
@@ -48,6 +48,7 @@ def record(bridge: Bridge, out: Path) -> None:
 
 UNAVAILABLE = "The advisor is unavailable, Sire. Alerts continue."
 CANNOT_ANSWER = "I cannot answer right now, Sire."
+MAX_TALK = 15.0  # seconds; ends a recording whose key release was lost
 STATUS = {
     "waiting": "Waiting for a 0 A.D. match with the zeroaid mod enabled.",
     "ok": "Connected to the match.",
@@ -65,6 +66,8 @@ class Runner:
         self.advisor = advisor or Advisor(cfg.llm, cfg.llm_timeout, log_path)
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.speech: SpeechQueue | None = None
+        self.voice: Voice | None = None
+        self.talk_started: float | None = None
         self.match = None
         self.alerts = Alerts(cfg.alerts)
         self.recent: deque[str] = deque(maxlen=5)
@@ -138,15 +141,32 @@ class Runner:
         self._failing = False
         return result
 
+    def on_talk(self, down: bool | None, now: float) -> None:
+        """Follow the in-game talk key: record while it is held, at most MAX_TALK seconds."""
+        if not self.voice:
+            return
+        if down and self.talk_started is None:
+            self.talk_started = now
+            self.voice.start_recording()
+        elif self.talk_started is not None and (
+            down is False or now - self.talk_started > MAX_TALK
+        ):
+            self.talk_started = None
+            self.voice.stop_recording()
+
     def loop(self) -> None:
-        status = None
+        status, next_poll = None, 0.0
         while True:
-            if snap := self.bridge.poll():
-                self.on_snapshot(snap)
-            if (now := self.bridge.status()) != status:
-                status = now
-                print(STATUS[now], flush=True)
-            time.sleep(0.5)
+            now = time.monotonic()
+            if now >= next_poll:
+                next_poll = now + 0.5
+                if snap := self.bridge.poll():
+                    self.on_snapshot(snap)
+                if (state := self.bridge.status()) != status:
+                    status = state
+                    print(STATUS[state], flush=True)
+            self.on_talk(self.bridge.talk(), now)
+            time.sleep(0.05)
 
 
 def run(cfg: Config) -> int:
@@ -155,8 +175,9 @@ def run(cfg: Config) -> int:
         assert cfg.stt and cfg.tts  # guaranteed by Config validation
         runner.speech = SpeechQueue()
         ask = lambda question: runner.pool.submit(runner.ask, question)  # noqa: E731
-        Voice(cfg.stt, cfg.tts, cfg.audio_timeout, cfg.hotkey, runner.speech, ask).start()
-        print(f"Hold {cfg.hotkey.upper()} to ask the advisor a question.", flush=True)
+        runner.voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, runner.speech, ask)
+        runner.voice.start()
+        print("In a match, hold the talk key (right of L; Ä on German keyboards).", flush=True)
     runner.loop()
     return 0
 
@@ -194,15 +215,10 @@ def check(cfg: Config) -> int:
     ]
     if cfg.voice:
         assert cfg.stt and cfg.tts
-        voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, cfg.hotkey, SpeechQueue(), print)
+        voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, SpeechQueue(), print)
         results += [
             ("text-to-speech", *_probe(lambda: f"{len(voice.synthesize('Ready.'))} bytes")),
             ("speech-to-text", *_probe(lambda: repr(voice.transcribe(bytes(RATE))))),
-            (
-                "hotkey permission",
-                hotkey_allowed(),
-                "macOS: Privacy & Security → Input Monitoring: allow your terminal",
-            ),
         ]
     for name, ok, detail in results:
         print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")

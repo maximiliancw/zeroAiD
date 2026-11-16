@@ -103,3 +103,31 @@ def test_post_survives_a_locked_advice_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(type(tmp_path), "replace", locked)
     bridge.post("alert", "still running")
+
+
+def write_talk(folder, seq, down, match=1):
+    path = folder / "talk.json"
+    path.write_text(json.dumps({"v": 1, "match": match, "seq": seq, "down": down}))
+    os.utime(path, ns=(seq * 10**9, seq * 10**9))
+
+
+def test_talk_reports_each_new_key_event_of_the_current_match(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1)
+    bridge.poll()
+    assert bridge.talk() is None
+    write_talk(tmp_path, 1, True)
+    assert bridge.talk() is True
+    assert bridge.talk() is None
+    write_talk(tmp_path, 2, False)
+    assert bridge.talk() is False
+
+
+def test_talk_ignores_other_matches_and_missing_match(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_talk(tmp_path, 1, True)
+    assert bridge.talk() is None
+    write_state(tmp_path, 1, match=2)
+    bridge.poll()
+    write_talk(tmp_path, 2, True, match=1)
+    assert bridge.talk() is None

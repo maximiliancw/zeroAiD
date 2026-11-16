@@ -25,6 +25,8 @@ class Bridge:
         self._match = None
         self._lines: list[dict] = []
         self._lock = threading.Lock()
+        self._talk_mtime = 0
+        self._talk_seq = None
         folder.mkdir(parents=True, exist_ok=True)
 
     def poll(self, now: float | None = None) -> dict | None:
@@ -72,3 +74,25 @@ class Bridge:
                 tmp.replace(self.folder / "advice.json")
             except OSError as e:  # e.g. Windows refuses the rename while the game reads the file
                 log.warning("could not write advice.json (retried on the next line): %s", e)
+
+    def talk(self) -> bool | None:
+        """The talk key's new state (True down, False up) if talk.json changed, else None."""
+        path = self.folder / "talk.json"
+        try:
+            mtime = path.stat().st_mtime_ns
+            if mtime == self._talk_mtime:
+                return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        self._talk_mtime = mtime
+        if (
+            not isinstance(data, dict)
+            or data.get("v") != VERSION
+            or not self.history
+            or data.get("match") != self.history[-1].get("match")
+            or data.get("seq") == self._talk_seq
+        ):
+            return None
+        self._talk_seq = data.get("seq")
+        return bool(data.get("down"))

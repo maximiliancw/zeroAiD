@@ -1,0 +1,68 @@
+"""File exchange with the zeroaid mod: read state.json, write advice.json."""
+
+import json
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+VERSION = 1
+STALE_AFTER = 10.0  # seconds without a new snapshot
+KEEP_LINES = 10
+
+
+class Bridge:
+    def __init__(self, folder: Path, history: int = 100) -> None:
+        self.folder = folder
+        self.session = time.time()
+        self.history: deque[dict] = deque(maxlen=history)  # 100 snapshots ≈ 200 s of play
+        self._mtime = 0.0
+        self._last_new = 0.0
+        self._seq = 0
+        self._match = None
+        self._lines: list[dict] = []
+        self._lock = threading.Lock()
+        folder.mkdir(parents=True, exist_ok=True)
+
+    def poll(self, now: float | None = None) -> dict | None:
+        """Return the snapshot if state.json holds a new one, else None."""
+        path = self.folder / "state.json"
+        try:
+            mtime = path.stat().st_mtime
+            if mtime == self._mtime:
+                return None
+            snap = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None  # absent, or caught mid-write: retry on the next poll
+        self._mtime = mtime
+        if not isinstance(snap, dict) or snap.get("v") != VERSION:
+            return None
+        if self.history and snap.get("match") != self.history[-1].get("match"):
+            self.history.clear()
+        elif self.history and snap.get("seq") == self.history[-1].get("seq"):
+            return None
+        self.history.append(snap)
+        self._last_new = time.monotonic() if now is None else now
+        return snap
+
+    def status(self, now: float | None = None) -> str:
+        if not self.history:
+            return "waiting"
+        now = time.monotonic() if now is None else now
+        return "stale" if now - self._last_new > STALE_AFTER else "ok"
+
+    def post(self, kind: str, text: str) -> None:
+        """Append one line to advice.json for the mod to show as chat."""
+        with self._lock:
+            if not self.history:
+                return
+            match = self.history[-1].get("match")
+            if match != self._match:
+                self._match, self._lines = match, []
+            self._seq += 1
+            self._lines = [*self._lines, {"seq": self._seq, "kind": kind, "text": text}]
+            self._lines = self._lines[-KEEP_LINES:]
+            data = {"v": VERSION, "session": self.session, "match": match, "lines": self._lines}
+            tmp = self.folder / "advice.json.tmp"
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(self.folder / "advice.json")

@@ -36,3 +36,6 @@ dev = [
     "ruff>=0.17.5",
     "ty>=0.0.104",
 ]
+
+[tool.ty.src]
+include = ["src", "scripts"]

@@ -1,0 +1,93 @@
+import json
+import os
+
+from zeroaid.bridge import KEEP_LINES, Bridge
+
+
+def write_state(folder, seq, **fields):
+    """Write state.json and stamp its mtime with seq, so every write looks new."""
+    path = folder / "state.json"
+    path.write_text(json.dumps({"v": 1, "seq": seq, "time": float(seq), "match": 1} | fields))
+    os.utime(path, (seq, seq))
+
+
+def advice(bridge):
+    return json.loads((bridge.folder / "advice.json").read_text())
+
+
+def test_poll_returns_each_new_snapshot_once(tmp_path):
+    bridge = Bridge(tmp_path)
+    assert bridge.poll() is None
+    write_state(tmp_path, 1)
+    assert bridge.poll()["seq"] == 1
+    assert bridge.poll() is None
+    write_state(tmp_path, 2)
+    assert bridge.poll()["seq"] == 2
+    assert [s["seq"] for s in bridge.history] == [1, 2]
+
+
+def test_poll_skips_partial_and_wrong_version_files(tmp_path):
+    bridge = Bridge(tmp_path)
+    (tmp_path / "state.json").write_text('{"v": 1, "seq": ')
+    os.utime(tmp_path / "state.json", (1, 1))
+    assert bridge.poll() is None
+    write_state(tmp_path, 2, v=2)
+    assert bridge.poll() is None
+    write_state(tmp_path, 3)
+    assert bridge.poll()["seq"] == 3
+
+
+def test_poll_skips_repeated_seq(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 5)
+    bridge.poll()
+    path = tmp_path / "state.json"
+    os.utime(path, (6, 6))
+    assert bridge.poll() is None
+
+
+def test_new_match_clears_history(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1)
+    bridge.poll()
+    write_state(tmp_path, 2, match=2)
+    bridge.poll()
+    assert [s["match"] for s in bridge.history] == [2]
+
+
+def test_status_waiting_ok_stale(tmp_path):
+    bridge = Bridge(tmp_path)
+    assert bridge.status(now=0) == "waiting"
+    write_state(tmp_path, 1)
+    bridge.poll(now=100)
+    assert bridge.status(now=105) == "ok"
+    assert bridge.status(now=111) == "stale"
+
+
+def test_post_before_any_snapshot_writes_nothing(tmp_path):
+    bridge = Bridge(tmp_path)
+    bridge.post("alert", "hello")
+    assert not (tmp_path / "advice.json").exists()
+
+
+def test_post_writes_session_match_and_keeps_last_lines(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1, match=7)
+    bridge.poll()
+    for i in range(KEEP_LINES + 2):
+        bridge.post("tip", f"line {i}")
+    data = advice(bridge)
+    assert data["v"] == 1 and data["match"] == 7 and data["session"] == bridge.session
+    assert [line["seq"] for line in data["lines"]] == list(range(3, KEEP_LINES + 3))
+    assert not (tmp_path / "advice.json.tmp").exists()
+
+
+def test_post_drops_lines_from_previous_match(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1, match=1)
+    bridge.poll()
+    bridge.post("alert", "old match")
+    write_state(tmp_path, 2, match=2)
+    bridge.poll()
+    bridge.post("alert", "new match")
+    assert [line["text"] for line in advice(bridge)["lines"]] == ["new match"]

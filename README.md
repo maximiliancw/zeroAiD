@@ -17,14 +17,21 @@ does nothing in multiplayer.
 
 ## Install
 
-1. Install [uv](https://docs.astral.sh/uv/).
-2. `uvx zeroaid install-mod`, then in 0 A.D.: Settings → Mod Selection → zeroaid → Enable →
-   Save and Restart.
-3. Create the config file (`uvx zeroaid --help` shows its path) as below.
-4. `uvx zeroaid check`, then `uvx zeroaid run` and start a single-player match.
+1. Install [uv](https://docs.astral.sh/uv/), then `uv tool install zeroaid`.
+2. Create the config file (`zeroaid --help` shows its path) as below, and run `zeroaid check`.
+3. Close 0 A.D., then run `zeroaid install`. It installs and enables the mod and registers the
+   advisor (shown as "zeroAiD" in your system's background items). It starts by itself when a
+   single-player match begins and exits a minute after it ends; nothing runs in between (on
+   Windows it starts at login and waits). Open 0 A.D. as usual and start a match.
+4. In a match, hold the talk key to ask a question: the key right of `L` (`'` on US keyboards,
+   `Ä` on German ones). Choose another key with `hotkey.zeroaid.talk = "..."` in the game's
+   `user.cfg`.
 
-macOS asks for microphone access on first use, and the terminal needs Input Monitoring
-(System Settings → Privacy & Security) for the push-to-talk key.
+`zeroaid status` shows whether the advisor runs and its last log lines; `zeroaid uninstall`
+removes the service, the mod and its entry in the game's config. After changing the advisor
+config, run `zeroaid install` again to restart it (on Windows: log out and in).
+
+macOS asks for microphone access the first time you hold the talk key.
 
 ## Config
 
@@ -60,9 +67,8 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
 
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 
-Other keys: `hotkey` (default `"f8"`), `tip_interval` in game seconds (default 180),
-`game_dir` if 0 A.D. keeps its user data elsewhere, and `[alerts]` thresholds
-(see `src/zeroaid/config.py`). Each endpoint can name its key variable with `api_key_env`.
+Other keys: `tip_interval` in game seconds (default 180), `game_dir` if 0 A.D. keeps its user
+data elsewhere, and `[alerts]` thresholds (see `src/zeroaid/config.py`). Each endpoint can name its key variable with `api_key_env`.
 
 Models with about 8B parameters or fewer suit 16 GB machines.
 
@@ -79,6 +85,9 @@ leave your machine, except as requests to the endpoints you configure.
 
     uv run pytest && uv run ruff check && uv run ty check
     uv run python scripts/acceptance.py   # macOS, launches the game
+
+`uv tool install --editable .` installs the working copy as the `zeroaid` command, which
+`zeroaid install` registers.
 
 ## License
 

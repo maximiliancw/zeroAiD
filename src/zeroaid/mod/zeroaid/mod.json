@@ -1,0 +1,8 @@
+{
+	"name": "zeroaid",
+	"version": "0.1.0",
+	"label": "zeroAiD advisor",
+	"url": "",
+	"description": "Exports what you can see to the zeroaid advisor program and shows its advice in chat. Single-player only.",
+	"dependencies": [ "0ad>=0.28.0" ]
+}

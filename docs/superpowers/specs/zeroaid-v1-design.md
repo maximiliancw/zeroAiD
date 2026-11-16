@@ -63,7 +63,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 {"v":1,"seq":412,"time":431.2,"match":1763250000000,"player":1,"civ":"athen",
  "phase":"town","res":{"food":420,"wood":95,"stone":300,"metal":120},
  "pop":48,"popCap":50,"popMax":300,"idle":{"workers":3,"military":0},
- "own":{"units":{"Infantry":20,"Cavalry":4,"FemaleCitizen":24},"buildings":{"House":7,"Barracks":1}},
+ "own":{"units":{"Infantry":20,"Cavalry":4,"Civilian":24},"buildings":{"House":7,"Barracks":1}},
  "foundations":{"House":1},"researching":["phase_city_athen"],
  "options":{"build":["House","Barracks"],"train":["Hoplite"]},
  "nextPhase":{"name":"city","cost":{"stone":750,"metal":750}},

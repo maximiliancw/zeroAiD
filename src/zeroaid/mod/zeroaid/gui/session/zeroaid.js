@@ -1,0 +1,277 @@
+/**
+ * zeroAiD: writes a fog-fair snapshot of the viewed player's game to
+ * moddata/zeroaid/state.json for the zeroaid program, and shows lines from
+ * moddata/zeroaid/advice.json as chat. Does nothing in multiplayer.
+ */
+var g_ZeroAiD = {
+	"version": 1,
+	"dir": "moddata/zeroaid/",
+	"interval": 2000,
+	"threatRadius": 150,
+	"match": Date.now(),
+	"seq": 0,
+	"lastWrite": 0,
+	"events": [],
+	"eventSeq": 0,
+	"adviceSession": null,
+	"adviceSeq": 0,
+	"adviceWarned": false,
+	"failed": false,
+	"optionsKey": "",
+	"options": { "build": [], "train": [] },
+	"dropped": { "fogged": 0, "hidden": 0 },
+	"debug": Engine.ConfigDB_GetValue("user", "zeroaid.debug") === "true"
+};
+
+// Classes that name a unit or building, most specific first.
+var g_ZeroAiDClasses = [
+	"CivCentre", "Fortress", "Wonder", "Barracks", "Stable", "Range", "Arsenal", "Temple",
+	"Market", "Dock", "Tower", "Wall", "House", "Storehouse", "Farmstead", "Field", "Corral",
+	"Siege", "Elephant", "Cavalry", "Champion", "Hero", "Infantry", "Ship", "FemaleCitizen",
+	"Civilian", "Trader", "Worker", "Animal", "Structure", "Unit"
+];
+
+function zeroAiDClass(classes)
+{
+	return g_ZeroAiDClasses.find(c => classes.indexOf(c) != -1) || "Other";
+}
+
+function zeroAiDTime()
+{
+	return GetSimState().timeElapsed / 1000;
+}
+
+function zeroAiDWatch(type, toEvent)
+{
+	const original = g_NotificationsTypes[type];
+	g_NotificationsTypes[type] = function(notification, player)
+	{
+		if (player == g_ViewedPlayer)
+			try
+			{
+				const event = toEvent(notification);
+				event.type = type;
+				event.time = zeroAiDTime();
+				event.seq = ++g_ZeroAiD.eventSeq;
+				g_ZeroAiD.events.push(event);
+				if (g_ZeroAiD.events.length > 20)
+					g_ZeroAiD.events.shift();
+			}
+			catch (e)
+			{
+				warn("zeroAiD: " + e);
+			}
+		return original.call(this, notification, player);
+	};
+}
+
+function zeroAiDOptions(own)
+{
+	// The raw interface call, not the session's GetTemplateData: that one translates names,
+	// and the advisor's prompt is English.
+	const name = tpl => {
+		const data = Engine.GuiInterfaceCall("GetTemplateData", { "templateName": tpl, "player": g_ViewedPlayer });
+		return data && data.name && data.name.generic || tpl;
+	};
+	const builders = own.filter(s => s.builder).map(s => s.id);
+	const build = builders.length ?
+		Engine.GuiInterfaceCall("GetAllBuildableEntities", { "entities": builders }) : [];
+	const train = [];
+	for (const s of own)
+		if (s.trainer)
+			train.push(...s.trainer.entities);
+	return {
+		"build": [...new Set(build.map(name))].sort(),
+		"train": [...new Set(train.map(name))].sort()
+	};
+}
+
+function zeroAiDNextPhase(own, me)
+{
+	const next = { "": "village", "village": "town", "town": "city" }[me.phase];
+	if (!next)
+		return null;
+	for (const s of own)
+		for (const tech of s.researcher ? s.researcher.technologies.flat() : [])
+		{
+			if (!tech || tech.indexOf("phase_" + next) != 0)
+				continue;
+			const data = GetTechnologyData(tech, me.civ);
+			if (!data)
+				continue;
+			const cost = {};
+			for (const res of ["food", "wood", "stone", "metal"])
+				if (data.cost[res])
+					cost[res] = data.cost[res];
+			// ponytail: ignores researcher cost multipliers; read techCostMultiplier if civs differ visibly.
+			return { "name": next, "cost": cost };
+		}
+	return null;
+}
+
+function zeroAiDThreats(me, structures)
+{
+	const groups = {};
+	g_ZeroAiD.dropped = { "fogged": 0, "hidden": 0 };
+	for (const ent of Engine.GuiInterfaceCall("GetNonGaiaEntities"))
+	{
+		const s = GetEntityState(ent);
+		if (!s || !me.isEnemy[s.player] || !s.identity || s.identity.classes.indexOf("Unit") == -1)
+			continue;
+		if (s.visibility != "visible" || !s.position)
+		{
+			if (s.visibility in g_ZeroAiD.dropped)
+				++g_ZeroAiD.dropped[s.visibility];
+			continue;
+		}
+		// ponytail: O(enemies × buildings) scan; add a spatial grid if buildMs grows in late game.
+		let near = null;
+		let dist = Infinity;
+		for (const b of structures)
+		{
+			const d = Math.hypot(s.position.x - b.position.x, s.position.z - b.position.z);
+			if (d < dist)
+			{
+				near = b;
+				dist = d;
+			}
+		}
+		if (!near || dist > g_ZeroAiD.threatRadius)
+			continue;
+		const nearClass = zeroAiDClass(near.identity.classes);
+		const key = s.player + ":" + nearClass;
+		const group = groups[key] || (groups[key] = {
+			"owner": s.player, "count": 0, "classes": {}, "near": nearClass, "dist": Infinity
+		});
+		const cls = zeroAiDClass(s.identity.classes);
+		++group.count;
+		group.classes[cls] = (group.classes[cls] || 0) + 1;
+		group.dist = Math.min(group.dist, Math.round(dist));
+		if (g_ZeroAiD.debug)
+			(group.visibility = group.visibility || []).push(s.visibility);
+	}
+	return Object.values(groups);
+}
+
+function zeroAiDSnapshot()
+{
+	const start = Date.now();
+	const sim = GetSimState();
+	const me = sim.players[g_ViewedPlayer];
+	const own = Engine.GuiInterfaceCall("GetPlayerEntities").map(ent => GetEntityState(ent)).filter(s => s && s.identity);
+	const units = {};
+	const buildings = {};
+	const foundations = {};
+	const structures = [];
+	for (const s of own)
+	{
+		const cls = zeroAiDClass(s.identity.classes);
+		if (s.identity.classes.indexOf("Structure") != -1)
+		{
+			const counts = s.foundation ? foundations : buildings;
+			counts[cls] = (counts[cls] || 0) + 1;
+			if (!s.foundation && s.position)
+				structures.push(s);
+		}
+		else if (s.identity.classes.indexOf("Unit") != -1)
+			units[cls] = (units[cls] || 0) + 1;
+	}
+	const optionsKey = me.phase + "|" + Object.keys(buildings).sort().join(",");
+	if (optionsKey != g_ZeroAiD.optionsKey)
+	{
+		g_ZeroAiD.optionsKey = optionsKey;
+		g_ZeroAiD.options = zeroAiDOptions(own);
+	}
+	const idle = classes => Engine.GuiInterfaceCall("FindIdleUnits", { "idleClasses": classes, "excludeUnits": [] }).length;
+	const snapshot = {
+		"v": g_ZeroAiD.version,
+		"seq": ++g_ZeroAiD.seq,
+		"time": sim.timeElapsed / 1000,
+		"match": g_ZeroAiD.match,
+		"player": g_ViewedPlayer,
+		"civ": me.civ,
+		"phase": me.phase,
+		"res": me.resourceCounts,
+		"pop": me.popCount,
+		"popCap": me.popLimit,
+		"popMax": me.popMax,
+		"idle": { "workers": idle(g_WorkerTypes), "military": idle(g_MilitaryTypes) },
+		"own": { "units": units, "buildings": buildings },
+		"foundations": foundations,
+		"researching": Object.keys(Engine.GuiInterfaceCall("GetStartedResearch") || {}),
+		"options": g_ZeroAiD.options,
+		"nextPhase": zeroAiDNextPhase(own, me),
+		"threats": zeroAiDThreats(me, structures),
+		"events": g_ZeroAiD.events,
+		"adviceSeq": g_ZeroAiD.adviceSeq
+	};
+	if (g_ZeroAiD.debug)
+		snapshot.dropped = g_ZeroAiD.dropped;
+	snapshot.buildMs = Date.now() - start;
+	return snapshot;
+}
+
+function zeroAiDReadAdvice()
+{
+	const path = g_ZeroAiD.dir + "advice.json";
+	if (!Engine.FileExists(path))
+		return;
+	const advice = Engine.ReadJSONFile(path);
+	if (!advice || advice.v != g_ZeroAiD.version || !Array.isArray(advice.lines))
+	{
+		if (!g_ZeroAiD.adviceWarned)
+			warn("zeroAiD: ignoring unreadable advice.json");
+		g_ZeroAiD.adviceWarned = true;
+		return;
+	}
+	if (advice.match != g_ZeroAiD.match)
+		return;
+	if (advice.session != g_ZeroAiD.adviceSession)
+	{
+		g_ZeroAiD.adviceSession = advice.session;
+		g_ZeroAiD.adviceSeq = 0;
+	}
+	for (const line of advice.lines)
+		if (line.seq > g_ZeroAiD.adviceSeq)
+		{
+			g_ZeroAiD.adviceSeq = line.seq;
+			addChatMessage({ "type": "system", "text": "Advisor: " + escapeText(String(line.text)) });
+		}
+}
+
+function zeroAiDUpdate()
+{
+	const now = Date.now();
+	if (now - g_ZeroAiD.lastWrite < g_ZeroAiD.interval || g_ViewedPlayer < 1)
+		return;
+	g_ZeroAiD.lastWrite = now;
+	try
+	{
+		Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", zeroAiDSnapshot());
+		zeroAiDReadAdvice();
+	}
+	catch (e)
+	{
+		if (!g_ZeroAiD.failed)
+			warn("zeroAiD: " + e);
+		g_ZeroAiD.failed = true;
+	}
+}
+
+if (g_IsNetworked)
+	registerSimulationUpdateHandler(function zeroAiDDisabled() {
+		unregisterSimulationUpdateHandler(zeroAiDDisabled);
+		addChatMessage({ "type": "system", "text": "zeroAiD is disabled in multiplayer." });
+	});
+else
+{
+	zeroAiDWatch("attack", n => ({
+		"target": zeroAiDClass(GetEntityState(n.target)?.identity?.classes || []),
+		"attacker": n.attacker
+	}));
+	zeroAiDWatch("phase", n => ({ "phase": n.phaseName, "state": n.phaseState }));
+	zeroAiDWatch("tribute", n => ({ "from": n.donator, "amounts": n.amounts }));
+	zeroAiDWatch("defeat", () => ({}));
+	zeroAiDWatch("won", () => ({}));
+	registerSimulationUpdateHandler(zeroAiDUpdate);
+}

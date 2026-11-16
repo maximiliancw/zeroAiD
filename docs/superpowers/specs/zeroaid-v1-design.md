@@ -41,15 +41,17 @@ Sources: <https://arxiv.org/abs/2312.11865>, <https://arxiv.org/abs/2512.18564>,
 
 The mod is a thin, fog-fair exporter and chat display. All logic lives in the Python program. The LLM never blocks the game; alerts never wait for the LLM.
 
-### Mod (`mod/zeroaid/`)
+### Mod (`src/zeroaid/mod/zeroaid/`, shipped as package data)
 
 - `mod.json`: name `zeroaid`, dependency `0ad>=0.28.0`.
 - `gui/session/zeroaid.js` (target ~150 lines):
-  - On session start: if the game is networked (`g_IsNetworked`, to be confirmed), show one local chat line "zeroAiD is disabled in multiplayer" and do nothing else.
+  - On session start: if the game is networked (`g_IsNetworked`), show one local chat line "zeroAiD is disabled in multiplayer" and do nothing else.
   - Every 2 s of wall-clock time inside a simulation update handler: build and write `state.json`.
   - Wrap the GUI notification handlers for `attack`, `phase`, `defeat`, `won`, `tribute` to append events (rolling window of the last 20).
   - Read `advice.json` if present; show each line with an unseen `seq` via `addChatMessage({type: "system", text: "Advisor: " + escapeText(text)})`.
-  - Fog fairness: enemy entities are included only if visible to the viewed player (per-entity `visibility` from `GetEntityState`, to be confirmed). No full-map queries are exported.
+  - Fog fairness: enemy entities are included only if visible to the viewed player (`GetEntityState(ent).visibility === "visible"`; `"fogged"` and `"hidden"` are dropped). Full-map entity lists are filtered inside the mod and never exported.
+  - Own counts come from `GetSimState().players[p].classCounts`; houses under construction from own entity states with `foundation`; idle workers from `FindIdleUnits` with `g_WorkerTypes`.
+  - Each snapshot records `buildMs`, the time the mod spent building it.
 
 ### File contract (version 1)
 
@@ -58,21 +60,23 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 `state.json` (mod → program):
 
 ```json
-{"v":1,"seq":412,"time":431.2,"match":"2026-11-16_0002","player":1,"civ":"athen",
+{"v":1,"seq":412,"time":431.2,"match":1763250000000,"player":1,"civ":"athen",
  "phase":"town","res":{"food":420,"wood":95,"stone":300,"metal":120},
- "pop":48,"popCap":50,"idle":{"workers":3,"military":0},
- "own":{"units":{"Infantry":20,"Cavalry":4,"Worker":24},"buildings":{"House":7,"Barracks":1}},
- "researching":["phase_city"],"training":{"Infantry":5},
- "options":{"build":["House","Barracks"],"train":["Hoplite"],"research":["phase_city"]},
+ "pop":48,"popCap":50,"popMax":300,"idle":{"workers":3,"military":0},
+ "own":{"units":{"Infantry":20,"Cavalry":4,"FemaleCitizen":24},"buildings":{"House":7,"Barracks":1}},
+ "foundations":{"House":1},"researching":["phase_city_athen"],
+ "options":{"build":["House","Barracks"],"train":["Hoplite"]},
+ "nextPhase":{"name":"city","cost":{"stone":750,"metal":750}},
  "threats":[{"owner":2,"count":14,"classes":{"Cavalry":10,"Infantry":4},"near":"CivCentre","dist":40}],
- "events":[{"seq":411,"type":"attack","target":"House","attacker":2}]}
+ "events":[{"seq":7,"time":430.0,"type":"attack","target":"House","attacker":2}],
+ "adviceSeq":16,"buildMs":4}
 ```
 
-- `match` identifies the match (the example value is illustrative); a new value resets program state.
-- `options` is refreshed on phase change; source (GUI panel data or `GetTemplateData`) to be confirmed.
+- `match` is the wall-clock timestamp (ms) taken when the session scripts load; a new value resets program state.
+- `options` is refreshed on phase change and on new building types: `build` from `GetAllBuildableEntities` over own builders, `train` from own entities' `trainer.entities`, both as generic names via `GetTemplateData`. `researching` lists started technologies (`GetStartedResearch`). `nextPhase` is the next phase technology offered by own buildings, with its resource cost. `adviceSeq` is the last advice line shown; `buildMs` the snapshot cost. With `zeroaid.debug` set, the mod adds `dropped: {fogged, hidden}` counts of enemy units it filtered out.
 - `threats` groups currently visible enemy units by the nearest own building.
 
-`advice.json` (program → mod): `{"v":1,"seq":17,"lines":[{"seq":17,"kind":"alert","text":"..."}]}`; `kind` is `alert`, `answer` or `tip`.
+`advice.json` (program → mod): `{"v":1,"session":1763250012.5,"match":1763250000000,"lines":[{"seq":17,"kind":"alert","text":"..."}]}`; `kind` is `alert`, `answer` or `tip`. The mod shows only lines whose `match` equals its own, and restarts its seen-`seq` counter when `session` (the program start time) changes, so a restarted program is heard and lines from an earlier match never reappear. The program keeps the last 10 lines.
 
 ### Program (`src/zeroaid/`)
 
@@ -113,7 +117,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 
 - Hold the hotkey (default `F8`) to record; release to transcribe. Clips under 0.3 s are discarded.
 - Speech priority: alert > answer > tip. A new alert interrupts a playing tip, never an answer. Tips are dropped if an alert was spoken in the last 20 s.
-- `voice.enabled = false` runs chat-only: alerts and tips in chat, no questions.
+- `voice = false` runs chat-only: alerts and tips in chat, no questions.
 - macOS: the hosting terminal/app needs Input Monitoring permission; `zeroaid check` detects a missing permission and prints the settings path.
 
 ## Error handling
@@ -122,7 +126,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 |---|---|
 | Program not running | Mod keeps writing `state.json` (one small write every 2 s); nothing else changes |
 | Unreadable or wrong-version `advice.json` | Mod ignores it and logs one warning |
-| `state.json` missing or stale > 10 s | Program reports "waiting for game", or "game paused" when game time stops advancing |
+| `state.json` missing or stale > 10 s | Program reports "waiting for a match" until the first snapshot, then "no game updates for 10 s: paused, in a menu, or closed" (the mod writes only while the simulation runs) |
 | LLM/STT/TTS error or timeout (LLM 15 s, audio 10 s) | Logged at most once per minute; alerts still go to chat; "advisor unavailable" spoken once |
 | Multiplayer | Mod exports nothing and shows one local chat line |
 | Bad config | `zeroaid check` tests each endpoint and the mods folder, reporting pass/fail per item |
@@ -139,22 +143,24 @@ Each LLM call logs one line: match time, call type, latency, tokens in/out, `NON
   1. `state.json` `seq` increases while the match runs;
   2. fog fairness: with the mod's debug flag set (`zeroaid.debug` config key), each threat group also lists the per-entity visibility values it was built from, and every value is "visible";
   3. a line written to `advice.json` is acknowledged;
-  4. the game's `interestinglog.html` contains no `ERROR` lines from the mod.
+  4. the game's `interestinglog.html` contains no `ERROR` lines from the mod;
+  5. the median `buildMs` stays below 20 ms.
 - Manual checklist: push-to-talk works while the game is fullscreen on macOS; multiplayer disable message appears in a hosted LAN game.
-- CI: lint, type check and pytest on every push.
+- CI: lint, type check and pytest on every push, added once the public GitHub remote exists (separate work item).
 
 ## Repository layout
 
 ```
-mod/zeroaid/        mod.json, gui/session/zeroaid.js
 src/zeroaid/        cli.py, config.py, bridge.py, alerts.py, digest.py, advisor.py, voice.py
+src/zeroaid/mod/zeroaid/  mod.json, gui/session/zeroaid.js
+scripts/            acceptance.py (local only, launches the game)
 tests/              test_alerts.py, test_digest.py, fixtures/
 ```
 
-## Open points to confirm during implementation
+## Resolved points (checked against 0.28.0 game scripts)
 
-- Multiplayer detection flag (`g_IsNetworked` assumed).
-- Per-entity visibility field for fog-fair filtering.
-- Source of `options` (GUI panel data vs `GetTemplateData`).
-- Whether houses under construction are cheaply exportable.
-- Push-to-talk behaviour with a fullscreen game on macOS.
+- Multiplayer detection: `g_IsNetworked` (`gui/session/session.js`).
+- Visibility: `GetEntityState` sets `visibility` via `GetLosVisibility` (`simulation/components/GuiInterface.js`).
+- Options: `GetAllBuildableEntities`, `trainer.entities`, `GetTemplateData(...).name.generic`.
+- Houses under construction: entity states with `foundation`.
+- Still to verify manually: push-to-talk with a fullscreen game on macOS; snapshot cost (`buildMs`) in a late-game match.

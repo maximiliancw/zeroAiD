@@ -48,3 +48,17 @@ def test_api_key_comes_from_env_with_local_fallback(monkeypatch):
 def test_exchange_dir_honours_game_dir_override(tmp_path):
     cfg = Config.model_validate({"voice": False, "game_dir": str(tmp_path), "llm": LLM})
     assert cfg.exchange_dir() == tmp_path / "mods/user/moddata/zeroaid"
+
+
+def test_game_config_file_per_platform():
+    from zeroaid.config import game_config_file
+
+    mac = HOME / "Library/Application Support/0ad/config/user.cfg"
+    assert game_config_file("darwin", {}, HOME) == mac
+    assert game_config_file("linux", {}, HOME) == HOME / ".config/0ad/config/user.cfg"
+    assert game_config_file("win32", {"APPDATA": "/ad"}, HOME) == Path("/ad/0ad/config/user.cfg")
+
+
+def test_user_cfg_follows_game_dir_override(tmp_path):
+    cfg = Config.model_validate({"voice": False, "game_dir": str(tmp_path), "llm": LLM})
+    assert cfg.user_cfg() == tmp_path / "config/user.cfg"

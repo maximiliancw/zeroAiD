@@ -65,6 +65,9 @@ class Config(BaseModel):
     def exchange_dir(self) -> Path:
         return exchange_dir(self.game_dir or game_dir())
 
+    def user_cfg(self) -> Path:
+        return self.game_dir / "config/user.cfg" if self.game_dir else game_config_file()
+
 
 def game_dir(
     platform: str | None = None, env: Mapping[str, str] | None = None, home: Path | None = None
@@ -95,6 +98,19 @@ def config_path(
     if platform == "win32":
         return Path(env.get("APPDATA") or home / "AppData/Roaming") / "zeroaid/config.toml"
     return Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "zeroaid/config.toml"
+
+
+def game_config_file(
+    platform: str | None = None, env: Mapping[str, str] | None = None, home: Path | None = None
+) -> Path:
+    """The game's user.cfg. The Linux and Windows paths are unverified."""
+    platform, home = platform or sys.platform, home or Path.home()
+    env = os.environ if env is None else env
+    if platform == "darwin":
+        return game_dir(platform, env, home) / "config/user.cfg"
+    if platform == "win32":
+        return Path(env.get("APPDATA") or home / "AppData/Roaming") / "0ad/config/user.cfg"
+    return Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "0ad/config/user.cfg"
 
 
 def exchange_dir(game: Path) -> Path:

@@ -1,0 +1,165 @@
+"""Login service, enabling the mod in the game's user.cfg, and the single-instance lock."""
+
+import os
+import plistlib
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Mapping
+from pathlib import Path
+
+LABEL = "io.github.maximiliancw.zeroaid"
+LOCK_PORT = 47816  # a fixed localhost port held while running: a cross-platform lock
+IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exits
+ENABLED = re.compile(r'^(mod\.enabledmods\s*=\s*")([^"]*)(")', re.MULTILINE)
+
+
+def enable_mod(cfg_text: str, on: bool = True) -> str:
+    """Return user.cfg text with zeroaid added to (on) or removed from mod.enabledmods."""
+    match = ENABLED.search(cfg_text)
+    if not match:
+        if not on:
+            return cfg_text
+        sep = "" if not cfg_text or cfg_text.endswith("\n") else "\n"
+        return f'{cfg_text}{sep}mod.enabledmods = "mod public zeroaid"\n'
+    mods = [m for m in match.group(2).split() if m != "zeroaid"] + (["zeroaid"] if on else [])
+    return cfg_text[: match.start(2)] + " ".join(mods) + cfg_text[match.end(2) :]
+
+
+def update_user_cfg(path: Path, on: bool) -> None:
+    """Rewrite the game's user.cfg; the first change keeps a backup next to it."""
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    backup = path.with_name("user.cfg.zeroaid-backup")
+    if path.exists() and not backup.exists():
+        shutil.copy2(path, backup)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(enable_mod(text, on), encoding="utf-8")
+
+
+def game_running() -> bool:
+    if sys.platform == "win32":
+        tasks = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq pyrogenesis.exe"], capture_output=True, text=True
+        )
+        return "pyrogenesis" in tasks.stdout.lower()
+    return subprocess.run(["pgrep", "-x", "pyrogenesis"], capture_output=True).returncode == 0
+
+
+def acquire_lock(port: int | None = None) -> socket.socket | None:
+    """Hold a localhost port as a single-instance lock; None if another zeroaid holds it."""
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", port or LOCK_PORT))
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
+def persistent_exe() -> Path | None:
+    """The installed zeroaid command, or None if missing or inside an ephemeral uvx cache."""
+    found = shutil.which("zeroaid")
+    if found is None or "archive-v" in found:
+        return None
+    return Path(found)
+
+
+def log_file(platform: str | None = None, home: Path | None = None) -> Path | None:
+    """The service log on macOS; Linux uses journald, Windows the minimised console window."""
+    platform, home = platform or sys.platform, home or Path.home()
+    return home / "Library/Logs/zeroaid.log" if platform == "darwin" else None
+
+
+def service_files(
+    exe: Path,
+    watch: Path,
+    platform: str | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> list[tuple[Path, str]]:
+    """The service definition files and their content; the first one is the main file.
+
+    macOS and Linux start `zeroaid run --exit-when-idle` when `watch` (state.json) is written,
+    i.e. when a match begins. Windows has no such trigger, so it starts at login and idles.
+    """
+    platform, home = platform or sys.platform, home or Path.home()
+    env = os.environ if env is None else env
+    if platform == "darwin":
+        # macOS shows background items under the program's file name ("job.sh" in the
+        # feasibility test), so the agent runs a launcher named zeroAiD.
+        launcher = home / "Library/Application Support/zeroaid/zeroAiD"
+        log = str(log_file(platform, home))
+        plist = {
+            "Label": LABEL,
+            "ProgramArguments": [str(launcher), "run", "--exit-when-idle"],
+            "WatchPaths": [str(watch)],
+            "StandardOutPath": log,
+            "StandardErrorPath": log,
+        }
+        return [
+            (home / f"Library/LaunchAgents/{LABEL}.plist", plistlib.dumps(plist).decode()),
+            (launcher, f'#!/bin/sh\nexec "{exe}" "$@"\n'),
+        ]
+    if platform == "win32":
+        roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
+        startup = roaming / "Microsoft/Windows/Start Menu/Programs/Startup"
+        return [(startup / "zeroAiD.cmd", f'@echo off\r\nstart "zeroaid" /min "{exe}" run\r\n')]
+    units = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "systemd/user"
+    path_unit = (
+        "[Unit]\nDescription=Start zeroAiD when a 0 A.D. match begins\n\n"
+        f"[Path]\nPathModified={watch}\n\n[Install]\nWantedBy=default.target\n"
+    )
+    service_unit = (
+        "[Unit]\nDescription=zeroAiD advisor for 0 A.D.\n\n"
+        f'[Service]\nExecStart="{exe}" run --exit-when-idle\n'
+    )
+    return [(units / "zeroaid.path", path_unit), (units / "zeroaid.service", service_unit)]
+
+
+def _commands(path: Path, start: bool) -> list[list[str]]:
+    """Commands to (re)load or remove the service whose main file is `path`."""
+    if sys.platform == "darwin":
+        domain = f"gui/{os.getuid()}"
+        stop = ["launchctl", "bootout", domain, str(path)]
+        return [stop, ["launchctl", "bootstrap", domain, str(path)]] if start else [stop]
+    if sys.platform == "win32":
+        return [["cmd", "/c", str(path)]] if start else []
+    stop = ["systemctl", "--user", "stop", "zeroaid.service"]
+    if start:
+        return [
+            ["systemctl", "--user", "daemon-reload"],
+            stop,
+            ["systemctl", "--user", "enable", "--now", "zeroaid.path"],
+        ]
+    return [["systemctl", "--user", "disable", "--now", "zeroaid.path"], stop]
+
+
+def install_service(exe: Path, watch: Path) -> tuple[Path, bool]:
+    """Write the service files and (re)load them. Returns the main file and whether it loaded."""
+    files = service_files(exe, watch)
+    for path, content in files:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8", newline="")
+        if content.startswith("#!"):
+            path.chmod(0o755)  # the macOS launcher must be executable
+    main_file = files[0][0]
+    *prepare, start = _commands(main_file, start=True)
+    for cmd in prepare:
+        subprocess.run(cmd, capture_output=True)  # e.g. bootout of a not-loaded agent: harmless
+    for _ in range(3):  # launchd may still be tearing down the old definition
+        if subprocess.run(start, capture_output=True).returncode == 0:
+            return main_file, True
+        time.sleep(1)
+    return main_file, False
+
+
+def uninstall_service() -> list[Path]:
+    files = [path for path, _ in service_files(Path("zeroaid"), Path("state.json"))]
+    for cmd in _commands(files[0], start=False):
+        subprocess.run(cmd, capture_output=True)
+    for path in files:
+        path.unlink(missing_ok=True)
+    return files

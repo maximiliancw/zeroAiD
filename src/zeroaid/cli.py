@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import shutil
+import sys
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -13,11 +14,18 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from zeroaid import digest
+from zeroaid import digest, service
 from zeroaid.advisor import Advisor
 from zeroaid.alerts import Alerts
 from zeroaid.bridge import Bridge
-from zeroaid.config import Config, config_path, exchange_dir, game_dir, load
+from zeroaid.config import (
+    Config,
+    config_path,
+    exchange_dir,
+    game_config_file,
+    game_dir,
+    load,
+)
 from zeroaid.voice import RATE, SpeechQueue, Voice
 
 log = logging.getLogger("zeroaid")
@@ -154,22 +162,32 @@ class Runner:
             self.talk_started = None
             self.voice.stop_recording()
 
-    def loop(self) -> None:
+    def loop(self, idle_exit: float | None = None) -> None:
+        """Poll until interrupted, or until idle_exit seconds pass without a new snapshot."""
         status, next_poll = None, 0.0
+        last_snapshot = time.monotonic()
         while True:
             now = time.monotonic()
             if now >= next_poll:
                 next_poll = now + 0.5
                 if snap := self.bridge.poll():
+                    last_snapshot = now
                     self.on_snapshot(snap)
                 if (state := self.bridge.status()) != status:
                     status = state
                     print(STATUS[state], flush=True)
+                if idle_exit is not None and now - last_snapshot > idle_exit:
+                    print("No match running: exiting until the next one starts.", flush=True)
+                    return
             self.on_talk(self.bridge.talk(), now)
             time.sleep(0.05)
 
 
-def run(cfg: Config) -> int:
+def run(cfg: Config, exit_when_idle: bool = False) -> int:
+    lock = service.acquire_lock()
+    if lock is None:
+        print("zeroaid is already running (see: zeroaid status).", flush=True)
+        return 1
     runner = Runner(cfg)
     if cfg.voice:
         assert cfg.stt and cfg.tts  # guaranteed by Config validation
@@ -178,7 +196,8 @@ def run(cfg: Config) -> int:
         runner.voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, runner.speech, ask)
         runner.voice.start()
         print("In a match, hold the talk key (right of L; Ä on German keyboards).", flush=True)
-    runner.loop()
+    runner.loop(service.IDLE_EXIT if exit_when_idle else None)
+    runner.pool.shutdown(wait=True)  # lets a running answer finish
     return 0
 
 
@@ -225,6 +244,59 @@ def check(cfg: Config) -> int:
     return 0 if all(ok for _, ok, _ in results) else 1
 
 
+def install(path: Path) -> int:
+    if not path.exists():
+        print(f"Create the config file first: {path} (see the README).")
+        return 2
+    cfg = load(path)
+    if service.game_running():
+        print("Close 0 A.D. first: it may overwrite its config while running.")
+        return 1
+    exe = service.persistent_exe()
+    if exe is None:
+        print("Install zeroaid permanently first: uv tool install zeroaid")
+        return 1
+    print(f"Mod installed to {install_mod(cfg.game_dir or game_dir())}")
+    service.update_user_cfg(cfg.user_cfg(), on=True)
+    print(f"Mod enabled in {cfg.user_cfg()}")
+    watch = cfg.exchange_dir() / "state.json"
+    watch.parent.mkdir(parents=True, exist_ok=True)  # the watched folder must exist
+    file, loaded = service.install_service(exe, watch)
+    print(f"Service {'loaded' if loaded else 'written but not loaded'}: {file}")
+    print("The advisor starts when a single-player match begins and exits after it.")
+    print("On macOS, allow microphone access the first time you hold the talk key.")
+    return 0 if loaded else 1
+
+
+def uninstall(path: Path) -> int:
+    if service.game_running():
+        print("Close 0 A.D. first: it may overwrite its config while running.")
+        return 1
+    user_cfg = load(path).user_cfg() if path.exists() else game_config_file()
+    for file in service.uninstall_service():
+        print(f"Removed {file}")
+    if user_cfg.exists():
+        service.update_user_cfg(user_cfg, on=False)
+    shutil.rmtree(_game_folder(path) / "mods" / "zeroaid", ignore_errors=True)
+    print("Removed the mod and its entry in the game's config. Your advisor config stays.")
+    return 0
+
+
+def status() -> int:
+    file = service.service_files(Path("zeroaid"), Path("state.json"))[0][0]
+    lock = service.acquire_lock()
+    if lock:
+        lock.close()
+    print(f"Service: {'registered' if file.exists() else 'not registered'} ({file})")
+    print(f"Advisor: {'idle, starts with the next match' if lock else 'running'}")
+    if (log := service.log_file()) and log.exists():
+        print(f"Last log lines ({log}):")
+        print("".join(log.read_text(errors="replace").splitlines(keepends=True)[-10:]), end="")
+    elif sys.platform.startswith("linux"):
+        print("Log: journalctl --user -u zeroaid -n 20")
+    return 0
+
+
 def _game_folder(path: Path) -> Path:
     return (load(path).game_dir if path.exists() else None) or game_dir()
 
@@ -238,6 +310,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("install-mod", help="copy the zeroaid mod into the 0 A.D. mods folder")
     rec = sub.add_parser("record", help="append every snapshot to a JSONL file")
     rec.add_argument("out", type=Path)
+    run_parser = sub.choices["run"]
+    run_parser.add_argument(
+        "--exit-when-idle",
+        action="store_true",
+        help="exit after 60 s without a match (service use)",
+    )
+    sub.add_parser("install", help="install the mod, enable it and start the advisor with matches")
+    sub.add_parser("uninstall", help="remove the service, the mod and its game config entry")
+    sub.add_parser("status", help="show whether the advisor runs, and its last log lines")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     path = args.config or config_path()
@@ -248,11 +329,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "record":
             record(Bridge(exchange_dir(_game_folder(path))), args.out)
             return 0
+        if args.command == "install":
+            return install(path)
+        if args.command == "uninstall":
+            return uninstall(path)
+        if args.command == "status":
+            return status()
         if not path.exists():
             print(f"No config file at {path}. See the README for an example.")
             return 2
         cfg = load(path)
-        return check(cfg) if args.command == "check" else run(cfg)
+        return check(cfg) if args.command == "check" else run(cfg, args.exit_when_idle)
     except KeyboardInterrupt:
         return 0
     except ValidationError as e:

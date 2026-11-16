@@ -4,8 +4,8 @@ An LLM advisor for 0 A.D. single-player matches: instant rule-based alerts, spok
 
 ## Goals
 
-- Community release: installable with `uvx zeroaid`, works with any OpenAI-compatible endpoint (cloud or local), usable on 16 GB machines.
-- Platforms: macOS (tested), Windows and Linux (community-tested). One Python program, no OS-specific code paths beyond config paths and hotkey permissions.
+- Community release: installed once with `uv tool install zeroaid` and `zeroaid install`, after which the advisor starts at login and wakes when a match starts; works with any OpenAI-compatible endpoint (cloud or local), usable on 16 GB machines.
+- Platforms: macOS (tested), Windows and Linux (community-tested). One Python program, no OS-specific code paths beyond config paths and the login-service registration.
 - Fair play: the advisor sees only what the player sees, and is disabled in multiplayer.
 - English only in v1.
 
@@ -52,6 +52,7 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
   - Fog fairness: enemy entities are included only if visible to the viewed player (`GetEntityState(ent).visibility === "visible"`; `"fogged"` and `"hidden"` are dropped). Full-map entity lists are filtered inside the mod and never exported.
   - Own counts come from `GetSimState().players[p].classCounts`; houses under construction from own entity states with `foundation`; idle workers from `FindIdleUnits` with `g_WorkerTypes`.
   - Each snapshot records `buildMs`, the time the mod spent building it.
+  - Push-to-talk: unless the player has set `hotkey.zeroaid.talk` themselves, the mod binds it to `"Quote"` for the session only (`Engine.ConfigDB_CreateValue("user", ...)`, not saved) and calls `Engine.ReloadHotkeys()`. `Quote` is the key right of `L` on a US keyboard and `Ä` on a German one; every letter key is already bound by 0 A.D. `Engine.SetGlobalHotkey("zeroaid.talk", "Press" | "Release", ...)` writes `talk.json`. No binding in multiplayer.
 
 ### File contract (version 1)
 
@@ -78,17 +79,20 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 
 `advice.json` (program → mod): `{"v":1,"session":1763250012.5,"match":1763250000000,"lines":[{"seq":17,"kind":"alert","text":"..."}]}`; `kind` is `alert`, `answer` or `tip`. The mod shows only lines whose `match` equals its own, and restarts its seen-`seq` counter when `session` (the program start time) changes, so a restarted program is heard and lines from an earlier match never reappear. The program keeps the last 10 lines.
 
+`talk.json` (mod → program): `{"v":1,"match":1763250000000,"seq":3,"down":true}`, written on every press and release of the talk key. The program polls it every 50 ms, records while `down` is true and the `match` is current, and stops after 15 s even without a release.
+
 ### Program (`src/zeroaid/`)
 
 | Module | Responsibility |
 |---|---|
-| `cli.py` | `zeroaid run`, `zeroaid install-mod`, `zeroaid check`, `zeroaid record` |
-| `config.py` | TOML config (pydantic): LLM, STT, TTS endpoints (`base_url`, `model`, `api_key`), hotkey, voice on/off, tip interval, alert thresholds; OS-specific 0 A.D. user data path |
+| `cli.py` | `zeroaid run`, `install`, `uninstall`, `status`, `check`, `install-mod`, `record` |
+| `service.py` | Login-service files per OS, enabling the mod in the game's `user.cfg`, single-instance lock |
+| `config.py` | TOML config (pydantic): LLM, STT, TTS endpoints (`base_url`, `model`, `api_key_env`, `reasoning`), voice on/off, tip interval, alert thresholds; OS-specific 0 A.D. user data path |
 | `bridge.py` | Poll `state.json`, keep the last N snapshots, write `advice.json` atomically, detect stale/paused game and match changes |
 | `alerts.py` | Rule functions over snapshot history, each with a cooldown; templated text with 2–3 variants |
 | `digest.py` | Snapshot history → compact Markdown (current state, 3-minute trends, recent alerts, options) |
 | `advisor.py` | OpenAI SDK chat calls for questions and proactive tips; streaming answers split into sentences |
-| `voice.py` | `pynput` push-to-talk, `sounddevice` capture/playback, OpenAI-compatible `/v1/audio/transcriptions` and `/v1/audio/speech`, priority speech queue |
+| `voice.py` | push-to-talk recording driven by `talk.json`, `sounddevice` capture/playback, OpenAI-compatible `/v1/audio/transcriptions` and `/v1/audio/speech`, priority speech queue |
 
 ### Alert rules (defaults, configurable)
 
@@ -115,10 +119,24 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 
 ### Voice
 
-- Hold the hotkey (default `F8`) to record; release to transcribe. Clips under 0.3 s are discarded.
+- Hold the in-game talk key (default `Quote`, i.e. `Ä` on German keyboards; rebind with `hotkey.zeroaid.talk` in the game's `user.cfg`) to record; release to transcribe. Clips under 0.3 s are discarded. The microphone is open only while recording.
 - Speech priority: alert > answer > tip. A new alert interrupts a playing tip, never an answer. Tips are dropped if an alert was spoken in the last 20 s.
 - `voice = false` runs chat-only: alerts and tips in chat, no questions.
-- macOS: the hosting terminal/app needs Input Monitoring permission; `zeroaid check` detects a missing permission and prints the settings path.
+- macOS asks for microphone permission the first time the advisor records (verified for a LaunchAgent-started process). No keyboard permission is needed, because the key is read by the game.
+
+### Installation and auto-start
+
+`zeroaid install` (run from a persistent `uv tool install`; it refuses to register an ephemeral `uvx` environment):
+
+1. Copies the mod to `<game>/mods/zeroaid`.
+2. Adds `zeroaid` to `mod.enabledmods` in `<game>/config/user.cfg` (after a one-time backup to `user.cfg.zeroaid-backup`; adds the line `mod.enabledmods = "mod public zeroaid"` if absent). Refuses while 0 A.D. is running.
+3. Registers and starts a login service that runs `zeroaid run`:
+   - macOS: `~/Library/LaunchAgents/io.github.maximiliancw.zeroaid.plist` (`RunAtLoad`, restart on crash), loaded with `launchctl bootstrap`; log `~/Library/Logs/zeroaid.log`.
+   - Linux: `~/.config/systemd/user/zeroaid.service`, `systemctl --user enable --now`; log via journald.
+   - Windows: `zeroaid.cmd` in the Startup folder, started minimised; log next to the config.
+   Re-running `install` restarts the service (e.g. after config changes).
+
+`zeroaid uninstall` stops and removes the service, removes `zeroaid` from `mod.enabledmods` and deletes the mod folder; the advisor config stays. `zeroaid status` reports whether the service is registered and running, and prints the last log lines. While no match runs, the service only polls two small files.
 
 ## Error handling
 
@@ -130,6 +148,9 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 | LLM/STT/TTS error or timeout (LLM 15 s, audio 10 s) | Logged at most once per minute; alerts still go to chat; "advisor unavailable" spoken once |
 | Multiplayer | Mod exports nothing and shows one local chat line |
 | Bad config | `zeroaid check` tests each endpoint and the mods folder, reporting pass/fail per item |
+| Second `zeroaid run` while one is active | Exits with "zeroaid is already running" (a held localhost port is the lock) |
+| `zeroaid install` while 0 A.D. runs | Refuses, because the game may overwrite `user.cfg` |
+| Talk key held but release lost | Recording stops after 15 s |
 
 ## Observability
 
@@ -145,13 +166,13 @@ Each LLM call logs one line: match time, call type, latency, tokens in/out, `NON
   3. a line written to `advice.json` is acknowledged;
   4. the game's `interestinglog.html` contains no `ERROR` lines from the mod;
   5. the median `buildMs` stays below 20 ms.
-- Manual checklist: push-to-talk works while the game is fullscreen on macOS; multiplayer disable message appears in a hosted LAN game.
+- Manual checklist: after `zeroaid install` and a re-login, opening 0 A.D. and starting a skirmish gives alerts without starting anything else; holding `Ä` records a question, also in fullscreen; `Ä` typed into the chat box does not record; multiplayer disable message appears in a hosted LAN game.
 - CI: lint, type check and pytest on every push, added once the public GitHub remote exists (separate work item).
 
 ## Repository layout
 
 ```
-src/zeroaid/        cli.py, config.py, bridge.py, alerts.py, digest.py, advisor.py, voice.py
+src/zeroaid/        cli.py, config.py, bridge.py, alerts.py, digest.py, advisor.py, voice.py, service.py
 src/zeroaid/mod/zeroaid/  mod.json, gui/session/zeroaid.js
 scripts/            acceptance.py (local only, launches the game)
 tests/              test_alerts.py, test_digest.py, fixtures/
@@ -163,4 +184,5 @@ tests/              test_alerts.py, test_digest.py, fixtures/
 - Visibility: `GetEntityState` sets `visibility` via `GetLosVisibility` (`simulation/components/GuiInterface.js`).
 - Options: `GetAllBuildableEntities`, `trainer.entities`, `GetTemplateData(...).name.generic`.
 - Houses under construction: entity states with `foundation`.
-- Still to verify manually: push-to-talk with a fullscreen game on macOS; snapshot cost (`buildMs`) in a late-game match.
+- In-game hotkey: a mod can bind `hotkey.zeroaid.talk` at runtime and receives `Press` and `Release` (verified in a live match with `Ä`).
+- Still to verify manually: push-to-talk in fullscreen and while typing in chat; snapshot cost (`buildMs`) in a late-game match.

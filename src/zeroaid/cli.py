@@ -179,7 +179,8 @@ class Runner:
                 if idle_exit is not None and now - alive > idle_exit:
                     print("No match running: exiting until the next one starts.", flush=True)
                     return
-            self.on_talk(self.bridge.talk(), now)
+            if self.voice:  # skip polling talk.json 20x a second when voice is off
+                self.on_talk(self.bridge.talk(), now)
             time.sleep(0.05)
 
 
@@ -244,13 +245,19 @@ def check(cfg: Config) -> int:
     return 0 if all(ok for _, ok, _ in results) else 1
 
 
+def _game_closed() -> bool:
+    if service.game_running():
+        print("Close 0 A.D. first: it may overwrite its config while running.")
+        return False
+    return True
+
+
 def install(path: Path) -> int:
     if not path.exists():
         print(f"Create the config file first: {path} (see the README).")
         return 2
     cfg = load(path)
-    if service.game_running():
-        print("Close 0 A.D. first: it may overwrite its config while running.")
+    if not _game_closed():
         return 1
     exe = service.persistent_exe()
     if exe is None:
@@ -269,15 +276,16 @@ def install(path: Path) -> int:
 
 
 def uninstall(path: Path) -> int:
-    if service.game_running():
-        print("Close 0 A.D. first: it may overwrite its config while running.")
+    if not _game_closed():
         return 1
-    user_cfg = load(path).user_cfg() if path.exists() else game_config_file()
+    cfg = load(path) if path.exists() else None
+    user_cfg = cfg.user_cfg() if cfg else game_config_file()
     for file in service.uninstall_service():
         print(f"Removed {file}")
     if user_cfg.exists():
         service.update_user_cfg(user_cfg, on=False)
-    shutil.rmtree(_game_folder(path) / "mods" / "zeroaid", ignore_errors=True)
+    game = (cfg.game_dir if cfg else None) or game_dir()
+    shutil.rmtree(game / "mods" / "zeroaid", ignore_errors=True)
     print("Removed the mod and its entry in the game's config. Your advisor config stays.")
     return 0
 
@@ -305,12 +313,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zeroaid", description="LLM advisor for 0 A.D.")
     parser.add_argument("--config", type=Path, help=f"config file (default: {config_path()})")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("run", help="advise during single-player matches")
+    run_parser = sub.add_parser("run", help="advise during single-player matches")
     sub.add_parser("check", help="test endpoints, permissions and the mod install")
     sub.add_parser("install-mod", help="copy the zeroaid mod into the 0 A.D. mods folder")
     rec = sub.add_parser("record", help="append every snapshot to a JSONL file")
     rec.add_argument("out", type=Path)
-    run_parser = sub.choices["run"]
     run_parser.add_argument(
         "--exit-when-idle",
         action="store_true",

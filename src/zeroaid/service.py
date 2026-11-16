@@ -11,6 +11,8 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from zeroaid.config import config_root
+
 LABEL = "io.github.maximiliancw.zeroaid"
 LOCK_PORT = 47816  # a fixed localhost port held while running: a cross-platform lock
 IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exits
@@ -106,10 +108,9 @@ def service_files(
             (launcher, f'#!/bin/sh\nexec "{exe}" "$@"\n'),
         ]
     if platform == "win32":
-        roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
-        startup = roaming / "Microsoft/Windows/Start Menu/Programs/Startup"
+        startup = config_root(platform, env, home) / "Microsoft/Windows/Start Menu/Programs/Startup"
         return [(startup / "zeroAiD.cmd", f'@echo off\r\nstart "zeroaid" /min "{exe}" run\r\n')]
-    units = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "systemd/user"
+    units = config_root(platform, env, home) / "systemd/user"
     path_unit = (
         "[Unit]\nDescription=Start zeroAiD when a 0 A.D. match begins\n\n"
         f"[Path]\nPathModified={watch}\n\n[Install]\nWantedBy=default.target\n"

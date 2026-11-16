@@ -95,9 +95,14 @@ def config_path(
     )
     if platform == "darwin":
         return home / "Library/Application Support/zeroaid/config.toml"
+    return config_root(platform, env, home) / "zeroaid/config.toml"
+
+
+def config_root(platform: str, env: Mapping[str, str], home: Path) -> Path:
+    """Where Windows and Linux keep per-user config (APPDATA, XDG_CONFIG_HOME)."""
     if platform == "win32":
-        return Path(env.get("APPDATA") or home / "AppData/Roaming") / "zeroaid/config.toml"
-    return Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "zeroaid/config.toml"
+        return Path(env.get("APPDATA") or home / "AppData/Roaming")
+    return Path(env.get("XDG_CONFIG_HOME") or home / ".config")
 
 
 def game_config_file(
@@ -108,9 +113,7 @@ def game_config_file(
     env = os.environ if env is None else env
     if platform == "darwin":
         return game_dir(platform, env, home) / "config/user.cfg"
-    if platform == "win32":
-        return Path(env.get("APPDATA") or home / "AppData/Roaming") / "0ad/config/user.cfg"
-    return Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "0ad/config/user.cfg"
+    return config_root(platform, env, home) / "0ad/config/user.cfg"
 
 
 def exchange_dir(game: Path) -> Path:

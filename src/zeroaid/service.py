@@ -36,7 +36,9 @@ def update_user_cfg(path: Path, on: bool) -> None:
     if path.exists() and not backup.exists():
         shutil.copy2(path, backup)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(enable_mod(text, on), encoding="utf-8")
+    tmp = path.with_name("user.cfg.zeroaid-tmp")
+    tmp.write_text(enable_mod(text, on), encoding="utf-8")
+    os.replace(tmp, path)  # never leaves a truncated user.cfg behind
 
 
 def game_running() -> bool:

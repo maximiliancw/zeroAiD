@@ -84,3 +84,20 @@ def test_ephemeral_uvx_is_not_persistent(monkeypatch):
     assert service.persistent_exe() is None
     monkeypatch.setattr(service.shutil, "which", lambda name: str(EXE))
     assert service.persistent_exe() == EXE
+
+
+def test_update_user_cfg_never_truncates_on_write_failure(tmp_path, monkeypatch):
+    cfg = tmp_path / "user.cfg"
+    cfg.write_text('mod.enabledmods = "mod public"\n')
+    (tmp_path / "user.cfg.zeroaid-backup").write_text("old")
+
+    def full_disk(self, *args, **kwargs):
+        self.open("w").close()  # truncated, then the write fails
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", full_disk)
+    try:
+        update_user_cfg(cfg, on=True)
+    except OSError:
+        pass
+    assert cfg.read_text() == 'mod.enabledmods = "mod public"\n'

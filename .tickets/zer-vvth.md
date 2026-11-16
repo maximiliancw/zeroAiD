@@ -9,7 +9,7 @@ priority: 2
 assignee: maximiliancw
 parent: zer-qy6j
 ---
-# install/uninstall/status, login service, single-instance lock
+# install/uninstall/status, on-demand service (zeroAiD), single-instance lock
 
 Plan task 10 in docs/superpowers/plans/zeroaid-v1.md
 

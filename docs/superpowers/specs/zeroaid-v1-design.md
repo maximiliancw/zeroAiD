@@ -4,7 +4,7 @@ An LLM advisor for 0 A.D. single-player matches: instant rule-based alerts, spok
 
 ## Goals
 
-- Community release: installed once with `uv tool install zeroaid` and `zeroaid install`, after which the advisor starts at login and wakes when a match starts; works with any OpenAI-compatible endpoint (cloud or local), usable on 16 GB machines.
+- Community release: installed once with `uv tool install zeroaid` and `zeroaid install`, after which the advisor starts by itself when a match starts and exits after it; works with any OpenAI-compatible endpoint (cloud or local), usable on 16 GB machines.
 - Platforms: macOS (tested), Windows and Linux (community-tested). One Python program, no OS-specific code paths beyond config paths and the login-service registration.
 - Fair play: the advisor sees only what the player sees, and is disabled in multiplayer.
 - English only in v1.
@@ -130,13 +130,13 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 
 1. Copies the mod to `<game>/mods/zeroaid`.
 2. Adds `zeroaid` to `mod.enabledmods` in `<game>/config/user.cfg` (after a one-time backup to `user.cfg.zeroaid-backup`; adds the line `mod.enabledmods = "mod public zeroaid"` if absent). Refuses while 0 A.D. is running.
-3. Registers and starts a login service that runs `zeroaid run`:
-   - macOS: `~/Library/LaunchAgents/io.github.maximiliancw.zeroaid.plist` (`RunAtLoad`, restart on crash), loaded with `launchctl bootstrap`; log `~/Library/Logs/zeroaid.log`.
-   - Linux: `~/.config/systemd/user/zeroaid.service`, `systemctl --user enable --now`; log via journald.
-   - Windows: `zeroaid.cmd` in the Startup folder, started minimised; log next to the config.
-   Re-running `install` restarts the service (e.g. after config changes).
+3. Registers an on-demand service that runs `zeroaid run --exit-when-idle`, started by the first write of `state.json` (i.e. when a single-player match with the mod begins) and exiting after 60 s without a new snapshot (match over, back in the menu, long pause, game closed):
+   - macOS: `~/Library/LaunchAgents/io.github.maximiliancw.zeroaid.plist` running the launcher `~/Library/Application Support/zeroaid/zeroAiD` (macOS names background items after the program file, so users see "zeroAiD"), with `WatchPaths` on `state.json` (verified: no start at load, starts on a write, no duplicate while running, starts again after exit), loaded with `launchctl bootstrap`; log `~/Library/Logs/zeroaid.log`.
+   - Linux: `~/.config/systemd/user/zeroaid.path` (`PathModified=` on `state.json`) activating `zeroaid.service`; `systemctl --user enable --now zeroaid.path`; log via journald (unverified).
+   - Windows: no built-in file trigger for user programs, so `zeroAiD.cmd` in the Startup folder runs `zeroaid run` from login, minimised, idling between matches; output in the minimised console window.
+   Re-running `install` reloads the service definition (e.g. after config changes; on Windows a re-login is needed).
 
-`zeroaid uninstall` stops and removes the service, removes `zeroaid` from `mod.enabledmods` and deletes the mod folder; the advisor config stays. `zeroaid status` reports whether the service is registered and running, and prints the last log lines. While no match runs, the service only polls two small files.
+`zeroaid uninstall` stops and removes the service, removes `zeroaid` from `mod.enabledmods` and deletes the mod folder; the advisor config stays. `zeroaid status` reports whether the service is registered and whether the advisor is running now (it is idle between matches except on Windows), and prints the last log lines.
 
 ## Error handling
 

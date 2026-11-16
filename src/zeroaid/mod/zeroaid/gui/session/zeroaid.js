@@ -17,6 +17,7 @@ var g_ZeroAiD = {
 	"adviceSeq": 0,
 	"adviceWarned": false,
 	"talkSeq": 0,
+	"last": null,
 	"failed": false,
 	"optionsKey": "",
 	"options": { "build": [], "train": [] },
@@ -248,7 +249,8 @@ function zeroAiDUpdate()
 	g_ZeroAiD.lastWrite = now;
 	try
 	{
-		Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", zeroAiDSnapshot());
+		g_ZeroAiD.last = zeroAiDSnapshot();
+		Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last);
 		zeroAiDReadAdvice();
 	}
 	catch (e)
@@ -257,6 +259,15 @@ function zeroAiDUpdate()
 			warn("zeroAiD: " + e);
 		g_ZeroAiD.failed = true;
 	}
+}
+
+// The simulation, and with it zeroAiDUpdate, stops while the game is paused. Rewriting the last
+// snapshot (same seq) tells the on-demand advisor the match is still open, so it does not exit.
+function zeroAiDHeartbeat()
+{
+	if (g_ZeroAiD.last && Date.now() - g_ZeroAiD.lastWrite >= 2 * g_ZeroAiD.interval)
+		Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last);
+	setTimeout(zeroAiDHeartbeat, g_ZeroAiD.interval);
 }
 
 function zeroAiDTalk(down)
@@ -294,4 +305,5 @@ else
 	Engine.SetGlobalHotkey("zeroaid.talk", "Press", () => zeroAiDTalk(true));
 	Engine.SetGlobalHotkey("zeroaid.talk", "Release", () => zeroAiDTalk(false));
 	registerSimulationUpdateHandler(zeroAiDUpdate);
+	zeroAiDHeartbeat();
 }

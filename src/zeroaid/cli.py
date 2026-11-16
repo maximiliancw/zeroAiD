@@ -163,20 +163,20 @@ class Runner:
             self.voice.stop_recording()
 
     def loop(self, idle_exit: float | None = None) -> None:
-        """Poll until interrupted, or until idle_exit seconds pass without a new snapshot."""
+        """Poll until interrupted, or until idle_exit seconds pass without a state.json write."""
         status, next_poll = None, 0.0
-        last_snapshot = time.monotonic()
+        started = time.monotonic()
         while True:
             now = time.monotonic()
             if now >= next_poll:
                 next_poll = now + 0.5
                 if snap := self.bridge.poll():
-                    last_snapshot = now
                     self.on_snapshot(snap)
                 if (state := self.bridge.status()) != status:
                     status = state
                     print(STATUS[state], flush=True)
-                if idle_exit is not None and now - last_snapshot > idle_exit:
+                alive = max(started, self.bridge.last_write)
+                if idle_exit is not None and now - alive > idle_exit:
                     print("No match running: exiting until the next one starts.", flush=True)
                     return
             self.on_talk(self.bridge.talk(), now)

@@ -131,3 +131,13 @@ def test_talk_ignores_other_matches_and_missing_match(tmp_path):
     bridge.poll()
     write_talk(tmp_path, 2, True, match=1)
     assert bridge.talk() is None
+
+
+def test_rewrite_of_same_snapshot_counts_as_alive_but_not_new(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1)
+    assert bridge.poll(now=0.0)
+    assert bridge.last_write == 0.0
+    os.utime(tmp_path / "state.json", (5, 5))  # the paused game's heartbeat rewrite
+    assert bridge.poll(now=3.0) is None
+    assert bridge.last_write == 3.0

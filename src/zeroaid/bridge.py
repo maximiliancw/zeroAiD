@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import threading
 import time
 from collections import deque
@@ -21,6 +22,7 @@ class Bridge:
         self.history: deque[dict] = deque(maxlen=history)  # 100 snapshots ≈ 200 s of play
         self._mtime = 0.0
         self._last_new = 0.0
+        self.last_write = -math.inf  # last valid state.json write, incl. paused-game heartbeats
         self._seq = 0
         self._match = None
         self._lines: list[dict] = []
@@ -42,6 +44,7 @@ class Bridge:
         self._mtime = mtime
         if not isinstance(snap, dict) or snap.get("v") != VERSION:
             return None
+        self.last_write = time.monotonic() if now is None else now
         if self.history and snap.get("match") != self.history[-1].get("match"):
             self.history.clear()
         elif self.history and snap.get("seq") == self.history[-1].get("seq"):

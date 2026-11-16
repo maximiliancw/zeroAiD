@@ -1,0 +1,94 @@
+import json
+
+from snapshots import snap
+
+from zeroaid.cli import UNAVAILABLE, Runner
+from zeroaid.config import Config
+
+
+class Immediate:
+    """Run submitted work at once, so tests see its effects synchronously."""
+
+    def submit(self, fn, *args):
+        fn(*args)
+
+
+class FakeAdvisor:
+    def __init__(self, fail=False):
+        self.fail, self.tips = fail, 0
+
+    def tip(self, report, game_time):
+        if self.fail:
+            raise RuntimeError("down")
+        self.tips += 1
+        return "Build a barracks."
+
+    def answer(self, question, report, game_time):
+        if self.fail:
+            raise RuntimeError("down")
+        yield "Build houses."
+        yield "You are capped."
+
+
+def runner(tmp_path, advisor):
+    cfg = Config.model_validate(
+        {"voice": False, "game_dir": str(tmp_path), "llm": {"base_url": "x", "model": "m"}}
+    )
+    r = Runner(cfg, advisor=advisor)
+    r.pool = Immediate()
+    return r
+
+
+def feed(r, s):
+    r.bridge.history.append(s)
+    r.on_snapshot(s)
+
+
+def chat(r):
+    path = r.bridge.folder / "advice.json"
+    return [(line["kind"], line["text"]) for line in json.loads(path.read_text())["lines"]]
+
+
+def test_alert_goes_to_chat(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    feed(r, snap(10, pop=19, popCap=20))
+    assert chat(r)[0][0] == "alert"
+
+
+def test_answer_is_one_chat_line(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert chat(r) == [("answer", "Build houses. You are capped.")]
+
+
+def test_failing_advisor_says_unavailable_once_and_alerts_continue(tmp_path):
+    r = runner(tmp_path, FakeAdvisor(fail=True))
+    feed(r, snap(10))
+    r.ask("What now?")
+    r.ask("And now?")
+    feed(r, snap(12, pop=19, popCap=20))
+    kinds = chat(r)
+    assert kinds.count(("answer", UNAVAILABLE)) == 1
+    assert kinds[-1][0] == "alert"
+
+
+def test_tips_follow_interval_and_signature(tmp_path):
+    advisor = FakeAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(0))
+    feed(r, snap(180))
+    feed(r, snap(360))
+    assert advisor.tips == 1
+    feed(r, snap(540, phase="town"))
+    assert advisor.tips == 2
+
+
+def test_new_match_resets_alerts(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    attack = {"seq": 1, "time": 5.0, "type": "attack", "target": "House", "attacker": 2}
+    feed(r, snap(5, events=[attack]))
+    feed(r, snap(6, match=2, events=[attack]))
+    assert [kind for kind, _ in chat(r)] == ["alert"]
+    assert r.bridge.history[-1]["match"] == 2
+    assert len(r.alerts._last) == 1

@@ -3,15 +3,22 @@
 import argparse
 import json
 import logging
+import math
 import shutil
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from importlib.resources import as_file, files
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from zeroaid import digest
+from zeroaid.advisor import Advisor
+from zeroaid.alerts import Alerts
 from zeroaid.bridge import Bridge
-from zeroaid.config import config_path, exchange_dir, game_dir, load
+from zeroaid.config import Config, config_path, exchange_dir, game_dir, load
+from zeroaid.voice import RATE, SpeechQueue, Voice, hotkey_allowed
 
 log = logging.getLogger("zeroaid")
 ENABLE_HINT = "In 0 A.D.: Settings → Mod Selection → zeroaid → Enable → Save and Restart."
@@ -39,6 +46,164 @@ def record(bridge: Bridge, out: Path) -> None:
             time.sleep(0.5)
 
 
+UNAVAILABLE = "The advisor is unavailable, Sire. Alerts continue."
+STATUS = {
+    "waiting": "Waiting for a 0 A.D. match with the zeroaid mod enabled.",
+    "ok": "Connected to the match.",
+    "stale": "No game updates for 10 s: the game is paused, in a menu, or closed.",
+}
+
+
+class Runner:
+    """Glue: snapshots in, alerts and LLM advice out to chat and speech."""
+
+    def __init__(self, cfg: Config, advisor=None, bridge: Bridge | None = None) -> None:
+        self.cfg = cfg
+        self.bridge = bridge or Bridge(cfg.exchange_dir())
+        log_path = config_path().parent / "advisor.jsonl"
+        self.advisor = advisor or Advisor(cfg.llm, cfg.llm_timeout, log_path)
+        self.pool = ThreadPoolExecutor(max_workers=2)
+        self.speech: SpeechQueue | None = None
+        self.match = None
+        self.alerts = Alerts(cfg.alerts)
+        self.recent: deque[str] = deque(maxlen=5)
+        self.next_tip = 0.0
+        self.tip_sig: tuple | None = None
+        self._failing = False
+        self._last_error = -math.inf
+
+    def say(self, kind: str, text: str, chat: bool = True, speak: bool = True) -> None:
+        if chat:
+            self.bridge.post(kind, text)
+        if speak and self.speech:
+            self.speech.put(kind, text)
+        log.info("%s: %s", kind, text)
+
+    def on_snapshot(self, snap: dict) -> None:
+        if snap.get("match") != self.match:
+            self.match = snap.get("match")
+            self.alerts = Alerts(self.cfg.alerts)
+            self.recent.clear()
+            self.next_tip = snap["time"] + self.cfg.tip_interval
+            self.tip_sig = None
+            log.info("new match: player %s, %s", snap.get("player"), snap.get("civ"))
+        for alert in self.alerts.evaluate(self.bridge.history):
+            self.recent.append(alert.text)
+            self.say("alert", alert.text)
+        if snap["time"] >= self.next_tip:
+            self.next_tip = snap["time"] + self.cfg.tip_interval
+            if (sig := digest.signature(snap)) != self.tip_sig:
+                self.tip_sig = sig
+                report = digest.render(self.bridge.history, list(self.recent))
+                self.pool.submit(self.tip, report, snap["time"])
+
+    def tip(self, report: str, game_time: float) -> None:
+        if text := self._guard(self.advisor.tip, report, game_time):
+            self.say("tip", text)
+
+    def ask(self, question: str) -> None:
+        if not self.bridge.history:
+            self.say("answer", "I cannot see the game yet, Sire.", chat=False)
+            return
+        game_time = self.bridge.history[-1]["time"]
+        report = digest.render(self.bridge.history, list(self.recent))
+
+        def answer() -> str:
+            sentences = []
+            for sentence in self.advisor.answer(question, report, game_time):
+                sentences.append(sentence)
+                self.say("answer", sentence, chat=False)
+            return " ".join(sentences)
+
+        if text := self._guard(answer):
+            self.bridge.post("answer", text)
+
+    def _guard(self, fn, *args):
+        """Run an LLM call; on failure warn at most once a minute and tell the player once."""
+        try:
+            result = fn(*args)
+        except Exception as e:  # an endpoint failure must leave alerts running
+            if time.monotonic() - self._last_error >= 60:
+                log.warning("advisor call failed: %s", e)
+                self._last_error = time.monotonic()
+            if not self._failing:
+                self._failing = True
+                self.say("answer", UNAVAILABLE)
+            return None
+        self._failing = False
+        return result
+
+    def loop(self) -> None:
+        status = None
+        while True:
+            if snap := self.bridge.poll():
+                self.on_snapshot(snap)
+            if (now := self.bridge.status()) != status:
+                status = now
+                print(STATUS[now], flush=True)
+            time.sleep(0.5)
+
+
+def run(cfg: Config) -> int:
+    runner = Runner(cfg)
+    if cfg.voice:
+        assert cfg.stt and cfg.tts  # guaranteed by Config validation
+        runner.speech = SpeechQueue()
+        ask = lambda question: runner.pool.submit(runner.ask, question)  # noqa: E731
+        Voice(cfg.stt, cfg.tts, cfg.audio_timeout, cfg.hotkey, runner.speech, ask).start()
+        print(f"Hold {cfg.hotkey.upper()} to ask the advisor a question.", flush=True)
+    runner.loop()
+    return 0
+
+
+def _probe(fn) -> tuple[bool, str]:
+    try:
+        return True, str(fn())[:80]
+    except Exception as e:  # report every failure as a FAIL line
+        return False, str(e)[:200]
+
+
+def check(cfg: Config) -> int:
+    folder = cfg.game_dir or game_dir()
+    llm = cfg.llm.client(cfg.llm_timeout)
+    results = [
+        ("0 A.D. mods folder", (folder / "mods").is_dir(), str(folder / "mods")),
+        (
+            "zeroaid mod installed",
+            (folder / "mods/zeroaid/mod.json").is_file(),
+            "zeroaid install-mod",
+        ),
+        (
+            "LLM",
+            *_probe(
+                lambda: (
+                    llm.chat.completions.create(
+                        model=cfg.llm.model,
+                        messages=[{"role": "user", "content": "Reply with OK."}],
+                    )
+                    .choices[0]
+                    .message.content
+                )
+            ),
+        ),
+    ]
+    if cfg.voice:
+        assert cfg.stt and cfg.tts
+        voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, cfg.hotkey, SpeechQueue(), print)
+        results += [
+            ("text-to-speech", *_probe(lambda: f"{len(voice.synthesize('Ready.'))} bytes")),
+            ("speech-to-text", *_probe(lambda: repr(voice.transcribe(bytes(RATE))))),
+            (
+                "hotkey permission",
+                hotkey_allowed(),
+                "macOS: Privacy & Security → Input Monitoring: allow your terminal",
+            ),
+        ]
+    for name, ok, detail in results:
+        print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
+    return 0 if all(ok for _, ok, _ in results) else 1
+
+
 def _game_folder(path: Path) -> Path:
     return (load(path).game_dir if path.exists() else None) or game_dir()
 
@@ -47,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zeroaid", description="LLM advisor for 0 A.D.")
     parser.add_argument("--config", type=Path, help=f"config file (default: {config_path()})")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("run", help="advise during single-player matches")
+    sub.add_parser("check", help="test endpoints, permissions and the mod install")
     sub.add_parser("install-mod", help="copy the zeroaid mod into the 0 A.D. mods folder")
     rec = sub.add_parser("record", help="append every snapshot to a JSONL file")
     rec.add_argument("out", type=Path)
@@ -59,7 +226,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "record":
             record(Bridge(exchange_dir(_game_folder(path))), args.out)
-        return 0
+            return 0
+        if not path.exists():
+            print(f"No config file at {path}. See the README for an example.")
+            return 2
+        cfg = load(path)
+        return check(cfg) if args.command == "check" else run(cfg)
     except KeyboardInterrupt:
         return 0
     except ValidationError as e:

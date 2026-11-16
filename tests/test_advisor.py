@@ -1,0 +1,69 @@
+import json
+from types import SimpleNamespace
+
+from zeroaid.advisor import SYSTEM, Advisor, visible
+from zeroaid.config import Endpoint
+
+ENDPOINT = Endpoint(base_url="http://localhost/v1", model="m")
+
+
+class FakeCompletions:
+    def __init__(self, chunks=(), content=""):
+        self.chunks, self.content, self.calls = chunks, content, []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if kwargs.get("stream"):
+            return iter(
+                SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=c))])
+                for c in self.chunks
+            )
+        message = SimpleNamespace(content=self.content)
+        usage = SimpleNamespace(prompt_tokens=100, completion_tokens=7)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+
+
+def advisor(tmp_path, **fake):
+    completions = FakeCompletions(**fake)
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    return Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=client), completions
+
+
+def logged(tmp_path):
+    return [json.loads(line) for line in (tmp_path / "log.jsonl").read_text().splitlines()]
+
+
+def test_visible_strips_think_blocks():
+    assert visible("<think>plan</think>\n\nBuild houses.") == "Build houses."
+    assert visible("<think>still thinking") == ""
+
+
+def test_answer_streams_sentences_across_chunks(tmp_path):
+    adv, fake = advisor(
+        tmp_path, chunks=["Build two ho", "uses. You are", " capped! Then", " scout"]
+    )
+    assert list(adv.answer("What now?", "# report", 61.0)) == [
+        "Build two houses.",
+        "You are capped!",
+        "Then scout",
+    ]
+    messages = fake.calls[0]["messages"]
+    assert messages[0] == {"role": "system", "content": SYSTEM}
+    assert "# report" in messages[1]["content"] and "What now?" in messages[1]["content"]
+    [entry] = logged(tmp_path)
+    assert entry["kind"] == "answer" and entry["question"] == "What now?"
+
+
+def test_answer_never_speaks_think_blocks(tmp_path):
+    adv, _ = advisor(tmp_path, chunks=["<think>The player", " is capped.</think>", "Build houses."])
+    assert list(adv.answer("?", "# r", 1.0)) == ["Build houses."]
+
+
+def test_tip_none_and_think(tmp_path):
+    assert advisor(tmp_path, content="NONE")[0].tip("# r", 1.0) is None
+    assert advisor(tmp_path, content="None.")[0].tip("# r", 1.0) is None
+    adv, _ = advisor(tmp_path, content="<think>hmm</think>Scout the north.")
+    assert adv.tip("# r", 1.0) == "Scout the north."
+    entries = logged(tmp_path)
+    assert [e["none"] for e in entries] == [True, True, False]
+    assert entries[-1]["tokens_in"] == 100

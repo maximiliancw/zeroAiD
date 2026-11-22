@@ -70,7 +70,12 @@ def test_floating_resource_needs_duration():
     assert run(fresh(), snap(10, res=rich), snap(30, res=rich), snap(40, res=rich)) == [
         [],
         [],
-        ["float:wood"],
+        ["float"],
+    ]
+    both = rich | {"food": 2000}
+    assert run(fresh(), snap(10, res=both), snap(40, res=both), snap(50, res=both))[1:] == [
+        ["float"],
+        [],
     ]
     assert run(fresh(), snap(10, res=rich), snap(30, res=poor), snap(45, res=rich)) == [[], [], []]
 

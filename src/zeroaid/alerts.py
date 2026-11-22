@@ -117,13 +117,15 @@ class Alerts:
         ):
             yield "idle", c.idle_cooldown, "idle", {"n": snap["idle"]["workers"]}
 
+        floating = []
         for name, amount in res.items():
             if amount <= c.float_threshold:
                 self._above.pop(name, None)
-                continue
-            if now - self._above.setdefault(name, now) >= c.float_seconds:
-                fields = {"res": name, "amount": round(amount)}
-                yield f"float:{name}", c.float_cooldown, "float", fields
+            elif now - self._above.setdefault(name, now) >= c.float_seconds:
+                floating.append((amount, name))
+        if floating:  # one shared cooldown: name only the biggest pile
+            amount, name = max(floating)
+            yield "float", c.float_cooldown, "float", {"res": name, "amount": round(amount)}
 
         nxt = snap.get("nextPhase")
         if (

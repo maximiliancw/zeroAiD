@@ -48,8 +48,17 @@ class Endpoint(BaseModel):
         )
 
 
+VOICES = {
+    "deepseek": {"male": "tide", "female": "stella"},
+    "openai": {"male": "onyx", "female": "nova"},
+}
+
+
 class Speech(Endpoint):
-    voice: str = "alloy"
+    voice: str = "female"  # "male", "female", or the provider's own voice name
+
+    def voice_id(self) -> str:
+        return VOICES[self.api].get(self.voice, self.voice)
 
 
 class AlertConfig(BaseModel):
@@ -65,6 +74,9 @@ class AlertConfig(BaseModel):
     float_seconds: float = 30
     float_cooldown: float = 300
     phase_cooldown: float = 120
+    income_drop: float = 0.25
+    income_cooldown: float = 180
+    income_quiet: float = 60
 
 
 class Config(BaseModel):
@@ -73,6 +85,7 @@ class Config(BaseModel):
     tts: Speech | None = None
     voice: bool = True
     tip_interval: float = 180
+    civ_brief: bool = True  # speak the civilization's bonuses once at match start
     llm_timeout: float = 15
     audio_timeout: float = 10
     game_dir: Path | None = None

@@ -84,3 +84,13 @@ def test_user_cfg_follows_game_dir_override_only_on_macos(tmp_path, monkeypatch)
     monkeypatch.setattr(zeroaid.config.sys, "platform", "linux")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     assert cfg.user_cfg() == tmp_path / "xdg/0ad/config/user.cfg"
+
+
+def test_speech_voice_male_female_or_provider_name():
+    from zeroaid.config import Speech
+
+    ds = {"base_url": "x", "api": "deepseek"}
+    assert Speech(**ds, voice="male").voice_id() == "tide"
+    assert Speech(**ds).voice_id() == "stella"  # default female
+    assert Speech(base_url="x", model="m", voice="male").voice_id() == "onyx"
+    assert Speech(base_url="x", model="m", voice="bm_george").voice_id() == "bm_george"

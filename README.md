@@ -48,7 +48,7 @@ Cloud (API key in the environment variable `OPENAI_API_KEY`):
     [tts]
     base_url = "https://api.openai.com/v1"
     model = "<a speech model>"
-    voice = "alloy"
+    voice = "male"
 
 Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` for speech:
 
@@ -64,6 +64,8 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
     base_url = "http://localhost:8000/v1"
     model = "<local speech model>"
     voice = "<voice name>"
+
+`[tts] voice` is `"male"` or `"female"` (default), or the speech server's own voice name.
 
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 

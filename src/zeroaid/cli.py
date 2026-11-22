@@ -54,14 +54,17 @@ def record(bridge: Bridge, out: Path) -> None:
             time.sleep(0.5)
 
 
-UNAVAILABLE = "The advisor is unavailable, Sire. Alerts continue."
-CANNOT_ANSWER = "I cannot answer right now, Sire."
+UNAVAILABLE = "The advisor is unavailable, Your Highness. Alerts continue."
+CANNOT_ANSWER = "I cannot answer right now, Your Highness."
 MAX_TALK = 15.0  # seconds; ends a recording whose key release was lost
 STATUS = {
     "waiting": "Waiting for a 0 A.D. match with the zeroaid mod enabled.",
     "ok": "Connected to the match.",
     "stale": "No game updates for 10 s: the game is paused, in a menu, or closed.",
 }
+
+
+BRIEF_MAX_AGE = 60.0  # seconds of game time
 
 
 class Runner:
@@ -85,10 +88,11 @@ class Runner:
         self._last_error = -math.inf
 
     def say(self, kind: str, text: str, chat: bool = True, speak: bool = True) -> None:
-        if chat:
-            self.bridge.post(kind, text)
+        show = (lambda: self.bridge.post(kind, text)) if chat else None
         if speak and self.speech:
-            self.speech.put(kind, text)
+            self.speech.put(kind, text, show)  # chat follows the speech, not the request
+        elif show:
+            show()
         log.info("%s: %s", kind, text)
 
     def on_snapshot(self, snap: dict) -> None:
@@ -99,7 +103,12 @@ class Runner:
             self.advisor.recent.clear()
             self.next_tip = snap["time"] + self.cfg.tip_interval
             self.tip_sig = None
+            if self.speech:
+                self.speech.clear()
             log.info("new match: player %s, %s", snap.get("player"), snap.get("civ"))
+            # A match already under way means an advisor restart: don't replay the brief.
+            if self.cfg.civ_brief and snap.get("civBonuses") and snap["time"] < BRIEF_MAX_AGE:
+                self.pool.submit(self.brief, snap["civ"], snap["civBonuses"], snap["time"])
         for alert in self.alerts.evaluate(self.bridge.history):
             self.recent.append(alert.text)
             self.say("alert", alert.text)
@@ -114,25 +123,27 @@ class Runner:
         if text := self._guard(self.advisor.tip, report, game_time):
             self.say("tip", text)
 
+    def brief(self, civ: str, bonuses: list[dict], game_time: float) -> None:
+        if text := self._guard(self.advisor.brief, civ, bonuses, game_time):
+            self.say("answer", text)  # answer priority: an alert must not cut the brief off
+
     def ask(self, question: str) -> None:
         # Runs in a worker: copy the history once, the main thread keeps appending to it.
         history = list(self.bridge.history)
         if not history:
-            self.say("answer", "I cannot see the game yet, Sire.", chat=False)
+            self.say("answer", "I cannot see the game yet, Your Highness.", chat=False)
             return
         was_failing = self._failing
 
-        def answer() -> str:
+        def answer() -> bool:
             report = digest.render(history, list(self.recent))
-            sentences = []
+            spoken = False
             for sentence in self.advisor.answer(question, report, history[-1]["time"]):
-                sentences.append(sentence)
-                self.say("answer", sentence, chat=False)
-            return " ".join(sentences)
+                self.say("answer", sentence)
+                spoken = True
+            return spoken
 
-        if text := self._guard(answer):
-            self.bridge.post("answer", text)
-        elif was_failing:
+        if not self._guard(answer) and was_failing:
             self.say("answer", CANNOT_ANSWER, chat=False)
 
     def _guard(self, fn, *args):

@@ -24,6 +24,10 @@ class FakeAdvisor:
         self.tips += 1
         return "Build a barracks."
 
+    def brief(self, civ, bonuses, game_time):
+        self.briefs = getattr(self, "briefs", []) + [civ]
+        return "Our people mine well, Your Highness."
+
     def answer(self, question, report, game_time):
         if self.fail:
             raise RuntimeError("down")
@@ -31,9 +35,10 @@ class FakeAdvisor:
         yield "You are capped."
 
 
-def runner(tmp_path, advisor):
+def runner(tmp_path, advisor, **cfg_extra):
     cfg = Config.model_validate(
         {"voice": False, "game_dir": str(tmp_path), "llm": {"base_url": "x", "model": "m"}}
+        | cfg_extra
     )
     r = Runner(cfg, advisor=advisor)
     r.pool = Immediate()
@@ -56,11 +61,23 @@ def test_alert_goes_to_chat(tmp_path):
     assert chat(r)[0][0] == "alert"
 
 
-def test_answer_is_one_chat_line(tmp_path):
+def test_answer_shows_each_sentence_as_it_is_spoken(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    r.speech = SpeechQueue()
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert not (r.bridge.folder / "advice.json").exists()  # nothing shown before playback
+    for _ in range(2):
+        _, _, show = r.speech.get(0)
+        show()
+    assert chat(r) == [("answer", "Build houses."), ("answer", "You are capped.")]
+
+
+def test_without_voice_chat_is_posted_at_once(tmp_path):
     r = runner(tmp_path, FakeAdvisor())
     feed(r, snap(10))
     r.ask("What now?")
-    assert chat(r) == [("answer", "Build houses. You are capped.")]
+    assert chat(r) == [("answer", "Build houses."), ("answer", "You are capped.")]
 
 
 def test_failing_advisor_says_unavailable_once_and_alerts_continue(tmp_path):
@@ -113,7 +130,7 @@ def test_every_question_gets_a_spoken_reply_while_llm_is_down(tmp_path):
     feed(r, snap(10))
     r.ask("What now?")
     r.ask("And now?")
-    spoken = [r.speech.get(0)[1] for _ in range(2)]
+    spoken = [r.speech.get(0)[1] for _ in range(2)]  # chat=False: no show callback
     assert spoken == [UNAVAILABLE, CANNOT_ANSWER]
 
 
@@ -146,3 +163,32 @@ def test_recording_stops_when_release_is_lost(tmp_path):
     r.on_talk(None, 10.0)
     r.on_talk(None, 15.1)
     assert r.voice.calls == ["start", "stop"]
+
+
+def test_civ_brief_once_per_match_and_only_with_bonuses(tmp_path):
+    adv = FakeAdvisor()
+    r = runner(tmp_path, adv)
+    feed(r, snap(1))  # v1 snapshot: no civBonuses
+    assert not hasattr(adv, "briefs")
+    bonuses = [{"name": "Silver Owls", "description": "x"}]
+    feed(r, snap(2, match=2, civBonuses=bonuses))
+    feed(r, snap(4, match=2, civBonuses=bonuses))
+    assert adv.briefs == ["athen"]
+    assert ("answer", "Our people mine well, Your Highness.") in chat(r)
+    off = FakeAdvisor()
+    feed(runner(tmp_path, off, civ_brief=False), snap(2, match=3, civBonuses=bonuses))
+    assert not hasattr(off, "briefs")
+
+
+def test_new_match_drops_lines_queued_in_the_old_one(tmp_path):
+    r = runner(tmp_path, FakeAdvisor())
+    r.speech = SpeechQueue()
+    feed(r, snap(10, pop=19, popCap=20))
+    feed(r, snap(5, match=2))
+    assert r.speech.get(0) is None
+
+
+def test_no_civ_brief_when_joining_a_running_match(tmp_path):
+    adv = FakeAdvisor()
+    feed(runner(tmp_path, adv), snap(300, civBonuses=[{"name": "Silver Owls", "description": "x"}]))
+    assert not hasattr(adv, "briefs")

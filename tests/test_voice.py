@@ -17,7 +17,7 @@ def test_priority_alert_answer_tip_and_fifo_within_kind():
     assert [q.get(0)[1] for _ in range(3)] == ["first", "second", "tip"]
     q.put("answer", "answer")
     q.put("alert", "alert")
-    assert q.get(0) == ("alert", "alert")
+    assert q.get(0) == ("alert", "alert", None)
 
 
 def test_tips_dropped_within_quiet_period_after_alert():
@@ -30,7 +30,7 @@ def test_tips_dropped_within_quiet_period_after_alert():
     assert q.get(0) is None
     t[0] = 25.0
     q.put("tip", "now")
-    assert q.get(0) == ("tip", "now")
+    assert q.get(0) == ("tip", "now", None)
 
 
 def test_queued_tip_dropped_when_alert_arrives_first():
@@ -38,7 +38,7 @@ def test_queued_tip_dropped_when_alert_arrives_first():
     q = queue_at(t)
     q.put("tip", "tip")
     q.put("alert", "alert")
-    assert q.get(0) == ("alert", "alert")
+    assert q.get(0) == ("alert", "alert", None)
     assert q.get(0) is None
 
 
@@ -83,7 +83,7 @@ def test_speech_to_text_failure_is_spoken():
         audio=SimpleNamespace(transcriptions=SimpleNamespace(create=down))
     )
     voice._ask(b"\x00\x00" * 16000)
-    assert q.get(0) == ("answer", NOT_HEARD)
+    assert q.get(0) == ("answer", NOT_HEARD, None)
 
 
 def make_voice(queue):
@@ -129,7 +129,7 @@ def test_missing_microphone_is_spoken_not_raised(monkeypatch):
     q = SpeechQueue()
     voice = make_voice(q)
     voice.start_recording()
-    assert q.get(0) == ("answer", NO_MIC)
+    assert q.get(0) == ("answer", NO_MIC, None)
     voice.stop_recording()
 
 
@@ -170,7 +170,7 @@ def test_deepseek_speech_tools(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     base = "https://api.deepseek.com/v1/"
     stt = Endpoint(base_url=base, api="deepseek")
-    tts = Speech(base_url=base, api="deepseek", voice="tide")
+    tts = Speech(base_url=base, api="deepseek", voice="male")
     voice = Voice(stt, tts, 1, SpeechQueue(), print)
 
     assert voice.transcribe(b"\0\0" * 1600) == "Wo ist mein Heer?"
@@ -202,16 +202,58 @@ def test_empty_transcript_is_spoken_and_logs_level(caplog):
     voice.transcribe = lambda pcm: ""
     with caplog.at_level(logging.INFO):
         voice._ask(b"\x00\x00" * 8000)
-    assert q.get(0) == ("answer", SILENT)
+    assert q.get(0) == ("answer", SILENT, None)
     assert "peak level 0" in caplog.text
 
 
 def test_spell_numbers_for_deepseek_tts():
     from zeroaid.voice import spell_numbers
 
+    assert spell_numbers("1,500 wood") == "one thousand five hundred wood"
     assert spell_numbers("we hoard 3964 food") == (
         "we hoard three thousand nine hundred sixty-four food"
     )
     assert spell_numbers("pop 45/50, 0 idle, 100000 wood") == (
         "pop forty-five of fifty, zero idle, one hundred thousand wood"
     )
+
+
+def test_queue_carries_the_show_callback():
+    q = queue_at([100.0])
+    shown = []
+    q.put("alert", "attack", lambda: shown.append("attack"))
+    q.put("answer", "plain")
+    kind, text, show = q.get(0)
+    show()
+    assert (kind, text, shown) == ("alert", "attack", ["attack"])
+    assert q.get(0) == ("answer", "plain", None)
+
+
+def test_chat_shows_when_playback_starts_or_synthesis_fails(monkeypatch):
+    voice = make_voice(SpeechQueue())
+    order = []
+    monkeypatch.setattr(voice, "synthesize", lambda text: order.append("synth") or b"wav")
+    monkeypatch.setattr(voice, "_play", lambda data: order.append("play"))
+    voice._speak_one(("alert", "attack", lambda: order.append("show")))
+    assert order == ["synth", "show", "play"]
+
+    def broken(text):
+        raise RuntimeError("tts down")
+
+    order.clear()
+    monkeypatch.setattr(voice, "synthesize", broken)
+    voice._speak_one(("alert", "attack", lambda: order.append("show")))
+    assert order == ["show"]
+    assert voice.queue.playing is None
+
+
+def test_dropped_tips_are_not_shown():
+    t = [100.0]
+    q = queue_at(t)
+    shown = []
+    q.put("tip", "queued", lambda: shown.append("queued"))
+    q.put("alert", "attack")
+    q.put("tip", "too soon", lambda: shown.append("too soon"))
+    assert q.get(0)[1] == "attack"
+    assert q.get(0) is None
+    assert shown == []  # a stale tip is neither spoken nor shown

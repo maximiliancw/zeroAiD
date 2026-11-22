@@ -24,9 +24,9 @@ PRIORITY = {"alert": 0, "answer": 1, "tip": 2}
 TIP_QUIET = 20.0  # seconds after an alert during which tips are dropped
 RATE = 16000
 MIN_SECONDS = 0.3
-NOT_HEARD = "I could not understand you, Sire. Speech recognition is unavailable."
-NO_MIC = "I cannot hear you, Sire. No microphone is available."
-SILENT = "I heard nothing, Sire. Check that zeroAiD may use the microphone."
+NOT_HEARD = "I could not understand you, Your Highness. Speech recognition is unavailable."
+NO_MIC = "I cannot hear you, Your Highness. No microphone is available."
+SILENT = "I heard nothing, Your Highness. Check that zeroAiD may use the microphone."
 DTYPES = {1: "uint8", 2: "int16", 4: "int32"}
 
 
@@ -52,8 +52,12 @@ def number_words(n: int) -> str:
 
 
 def spell_numbers(text: str) -> str:
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)  # "1,500" would read as "one, five hundred"
     text = re.sub(r"(\d+)\s*/\s*(\d+)", r"\1 of \2", text)  # population "45/50"
     return re.sub(r"\d+", lambda m: number_words(int(m.group())), text)
+
+
+Show = Callable[[], object] | None
 
 
 class SpeechQueue:
@@ -63,33 +67,41 @@ class SpeechQueue:
         self.clock = clock
         self.interrupt = threading.Event()
         self.playing: str | None = None
-        self._heap: list[tuple[int, int, str, str]] = []
+        self._heap: list[tuple[int, int, str, str, Show]] = []
         self._n = 0
         self._last_alert = -math.inf
         self._cond = threading.Condition()
 
-    def put(self, kind: str, text: str) -> None:
+    def put(self, kind: str, text: str, show: Show = None) -> None:
+        """Queue a line; show() runs when it starts playing (e.g. posts it to chat)."""
         with self._cond:
             if kind == "alert":
                 self._last_alert = self.clock()
                 if self.playing == "tip":
                     self.interrupt.set()
             elif kind == "tip" and self._quiet():
-                return
+                return  # stale: neither spoken nor shown
             self._n += 1
-            heapq.heappush(self._heap, (PRIORITY[kind], self._n, kind, text))
+            heapq.heappush(self._heap, (PRIORITY[kind], self._n, kind, text, show))
             self._cond.notify()
 
-    def get(self, timeout: float | None = None) -> tuple[str, str] | None:
+    def get(self, timeout: float | None = None) -> tuple[str, str, Show] | None:
         with self._cond:
             while self._cond.wait_for(lambda: self._heap, timeout):
-                _, _, kind, text = heapq.heappop(self._heap)
+                _, _, kind, text, show = heapq.heappop(self._heap)
                 if kind == "tip" and self._quiet():
                     continue
                 self.playing = kind
                 self.interrupt.clear()
-                return kind, text
+                return kind, text, show
             return None
+
+    def clear(self) -> None:
+        """Drop queued lines and cut off a playing tip, e.g. when a new match starts."""
+        with self._cond:
+            self._heap.clear()
+            if self.playing == "tip":
+                self.interrupt.set()
 
     def done(self) -> None:
         with self._cond:
@@ -181,10 +193,10 @@ class Voice:
 
     def synthesize(self, text: str) -> bytes:
         if self.tts.api == "deepseek":
-            body = {"text": spell_numbers(text), "voice_id": self.tts.voice}
+            body = {"text": spell_numbers(text), "voice_id": self.tts.voice_id()}
             return self._deepseek(self.tts, "tts", json=body).content
         response = self.tts_client.audio.speech.create(
-            model=self.tts.model, voice=self.tts.voice, input=text, response_format="wav"
+            model=self.tts.model, voice=self.tts.voice_id(), input=text, response_format="wav"
         )
         return response.content
 
@@ -218,15 +230,25 @@ class Voice:
 
     def _speak_forever(self) -> None:
         while True:
-            item = self.queue.get()
-            if item is None:
-                continue
-            try:
-                self._play(self.synthesize(item[1]))
-            except Exception as e:  # keep speaking later lines if one fails
-                self._error("text-to-speech", e)
-            finally:
-                self.queue.done()
+            if item := self.queue.get():
+                self._speak_one(item)
+
+    def _speak_one(self, item: tuple[str, str, Show]) -> None:
+        _, text, show = item
+        audio = None
+        try:
+            audio = self.synthesize(text)
+        except Exception as e:  # keep speaking later lines if one fails
+            self._error("text-to-speech", e)
+        try:
+            if show:
+                show()  # the chat line appears as its speech starts, or at once if synthesis failed
+            if audio:
+                self._play(audio)
+        except Exception as e:
+            self._error("audio playback", e)
+        finally:
+            self.queue.done()
 
     def _error(self, what: str, error: Exception) -> None:
         if time.monotonic() - self._last_error >= 60:

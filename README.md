@@ -68,13 +68,17 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 
 Other keys: `tip_interval` in game seconds (default 180), `game_dir` if 0 A.D. keeps its user
-data elsewhere, and `[alerts]` thresholds (see `src/zeroaid/config.py`). Each endpoint can name its key variable with `api_key_env`.
+data elsewhere, and `[alerts]` thresholds (see `src/zeroaid/config.py`). Each endpoint can name its key variable with `api_key_env`, or on macOS a keychain entry with `api_key_keychain` (created with `security add-generic-password -s <name> -w`).
 
 Models with about 8B parameters or fewer suit 16 GB machines.
 
 Reasoning models (e.g. Qwen3 in thinking mode, DeepSeek-R1 distills) whose server leaves
 `<think>` blocks in the reply: add `reasoning = true` under `[llm]`, so answers are spoken only
 after the model has finished thinking.
+
+DeepSeek thinks by default, at high effort. Set `answer_effort` and `tip_effort` under `[llm]`
+(`"off"`, `"low"`, `"high"` or `"max"`) to choose per request kind, e.g. `"low"` for spoken
+answers and `"high"` for tips, which nobody waits for. Leave them out for other providers.
 
 ## Privacy
 

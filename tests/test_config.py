@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,20 @@ def test_api_key_comes_from_env_with_local_fallback(monkeypatch):
     assert cfg.llm.api_key() == "none"
     monkeypatch.setenv("ZA_KEY", "secret")
     assert cfg.llm.api_key() == "secret"
+
+
+def test_api_key_from_keychain_wins_over_env(monkeypatch):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="sk-kc\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setenv("OPENAI_API_KEY", "env")
+    cfg = Config.model_validate({"voice": False, "llm": LLM | {"api_key_keychain": "svc"}})
+    assert cfg.llm.api_key() == "sk-kc"
+    assert calls == [["security", "find-generic-password", "-s", "svc", "-w"]]
 
 
 def test_exchange_dir_honours_game_dir_override(tmp_path):

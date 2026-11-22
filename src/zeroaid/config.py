@@ -1,10 +1,12 @@
 """Configuration: endpoints, alert thresholds and the 0 A.D. user data folder."""
 
 import os
+import subprocess
 import sys
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Literal
 
 from openai import OpenAI
 from pydantic import BaseModel, model_validator
@@ -12,13 +14,33 @@ from pydantic import BaseModel, model_validator
 
 class Endpoint(BaseModel):
     base_url: str
-    model: str
+    model: str = ""  # unused by DeepSeek's speech tools
+    api: Literal["openai", "deepseek"] = (
+        "openai"  # speech only: DeepSeek's /tools/asr and /tools/tts
+    )
     api_key_env: str = "OPENAI_API_KEY"
+    api_key_keychain: str | None = None  # macOS keychain service name; wins over api_key_env
     reasoning: bool = False  # LLM only: hold speech until the model closes </think>
+    # LLM only, DeepSeek-style thinking per request kind; None sends nothing (server default).
+    answer_effort: Literal["off", "low", "high", "max"] | None = None
+    tip_effort: Literal["off", "low", "high", "max"] | None = None
 
     def api_key(self) -> str:
+        if self.api_key_keychain:
+            return subprocess.run(
+                ["security", "find-generic-password", "-s", self.api_key_keychain, "-w"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
         # Local servers ignore the key, but the OpenAI client requires one.
         return os.environ.get(self.api_key_env, "none")
+
+    @model_validator(mode="after")
+    def needs_model(self):
+        if self.api == "openai" and not self.model:
+            raise ValueError('model is required unless api = "deepseek"')
+        return self
 
     def client(self, timeout: float) -> OpenAI:
         return OpenAI(
@@ -41,7 +63,7 @@ class AlertConfig(BaseModel):
     idle_cooldown: float = 60
     float_threshold: int = 1000
     float_seconds: float = 30
-    float_cooldown: float = 120
+    float_cooldown: float = 300
     phase_cooldown: float = 120
 
 

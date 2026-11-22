@@ -74,7 +74,7 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
   unverified. If it does not, the tip reply ends with a fixed `PLAN:` line, parsed instead.
 
 **Modes.** Config: `mode = "advisor"` (default) and `ask_mode = true`. With `ask_mode`, the
-advisor asks at match start: "Which mode, Sire: coach, advisor or teacher?"
+advisor asks at match start: "Which mode, Your Highness: coach, advisor or teacher?"
 
 - The player's first utterance, and later any utterance containing "coach mode", "advisor mode"
   or "teacher mode", is keyword-matched without an LLM call. The switch is confirmed by voice
@@ -86,6 +86,32 @@ advisor asks at match start: "Which mode, Sire: coach, advisor or teacher?"
 | advisor | every 180 s, prefer no tip | at most three sentences, concrete |
 | coach | every 90 s, always a step toward the plan | at most three sentences, pushes the next plan step |
 | teacher | every 180 s | at most four sentences, explains the reason |
+
+### 4. Economy growth
+
+Lets the advisor notice when the economy slows, e.g. "our income has fallen to 410 per minute;
+wood fell most". Own economy only, no extra LLM call.
+
+- **Mod export:** new optional field `gathered`, the game's cumulative gathered totals per
+  resource (`me.statistics.resourcesGathered` from the simulation state the mod already reads:
+  `GetBasicStatistics` in the game's `GuiInterface.js`). `v` stays `2`; a snapshot without
+  `gathered` has no economy KPI.
+- **Income:** Python computes gathered per minute per resource between two snapshots of the
+  history: the last 60 s ("recent") against the 120 s before ("prior").
+- **Report:** one line after Resources, once 180 s of history with `gathered` exist, e.g.
+  `Income per minute (last 1:00 vs prior 2:00): food 210 (-40), wood 150 (-90), stone 0,
+  metal 50 (+10); total 410 (-31%)`.
+- **Slowdown alert:** rule-based, key `income`. Fires when 180 s of history with `gathered`
+  exist (so never before 3:00, nor in the first 3 minutes after an advisor restart), recent
+  total income is at least 25% below prior, and that holds on two consecutive snapshots. Names
+  the resource whose income fell most. Silent while threats are visible and for 60 s after an
+  attack event: fights drain income, and the report still shows the drop. Cooldown 180 s.
+  Thresholds live in `AlertConfig` (`income_drop`, `income_cooldown`, `income_quiet`).
+- **Totals:** only `food`, `wood`, `stone`, `metal` count. The game's `vegetarianFood` is a
+  subset of food and is ignored.
+- **History length:** the bridge keeps twice the income windows (360 game seconds) of snapshots instead of 100
+  snapshots. The mod writes every 2 s of real time, so a fixed count would not cover the 180 s
+  window at slow game speeds.
 
 ## Error handling
 
@@ -104,12 +130,15 @@ One runnable check per part, offline, from recorded snapshots:
 3. Report: `affordable` versus `need X`; concrete resource alert; v1 fallback.
 4. Plan: valid JSON updates the plan; invalid JSON keeps it.
 5. Modes: keyword matching and tip interval per mode.
+6. Economy growth: steady income stays silent; a 25%+ drop fires once and respects the
+   cooldown; a drop during a fight stays silent; snapshots without `gathered` change nothing.
 
 ## Delivery
 
-Four merge requests, each playable on its own:
+Five merge requests, each playable on its own:
 
 1. **Costs:** option costs in the mod, affordability in the report, concrete resource alert.
+   **1b. Economy growth:** `gathered` in the mod, income line in the report, slowdown alert.
 2. **Enemy memory:** `seen` in the mod, memory in Python, report block.
 3. **Plan:** structured tip reply, plan in the report.
 4. **Modes:** config, spoken choice at match start, prompt and interval per mode.

@@ -96,6 +96,7 @@ class Runner:
             self.match = snap.get("match")
             self.alerts = Alerts(self.cfg.alerts)
             self.recent.clear()
+            self.advisor.recent.clear()
             self.next_tip = snap["time"] + self.cfg.tip_interval
             self.tip_sig = None
             log.info("new match: player %s, %s", snap.get("player"), snap.get("civ"))

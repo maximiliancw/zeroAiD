@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import time
+from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -25,6 +26,9 @@ ranged infantry, ranged infantry beats spearmen; siege engines and elephants bre
 Rules:
 - Use only facts from the game report. If the report does not show something, say you cannot see it.
 - Name only buildings and units listed under Options.
+- Buildings under construction already count: do not advise building them again.
+- The recent conversation is what the player and you said a moment ago; trust it over the \
+report when the report lags behind.
 - Give one recommendation and its reason in one clause.
 - Answer in at most three short sentences of plain spoken English, without lists or markdown."""
 
@@ -44,18 +48,37 @@ def visible(text: str) -> str:
     return (text if start == -1 else text[:start]).lstrip()
 
 
+def thinking(effort: str | None) -> dict:
+    """DeepSeek's thinking switch as extra request fields."""
+    if effort is None:
+        return {}
+    if effort == "off":
+        return {"thinking": {"type": "disabled"}}
+    return {"thinking": {"type": "enabled"}, "reasoning_effort": effort}
+
+
 class Advisor:
     def __init__(self, endpoint: Endpoint, timeout: float, log_path: Path, client=None) -> None:
         self.model = endpoint.model
         self.reasoning = endpoint.reasoning
+        self.answer_extra, self.tip_extra = (
+            thinking(endpoint.answer_effort),
+            thinking(endpoint.tip_effort),
+        )
         self.client = client or endpoint.client(timeout)
         self.log_path = log_path
+        self.recent: deque[str] = deque(maxlen=8)  # ponytail: last 8 lines, summarize if longer
 
     def _messages(self, digest: str, request: str) -> list[ChatCompletionMessageParam]:
         return [
             {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": f"{digest}\n\n{request}"},
+            {"role": "user", "content": f"{digest}\n\n{self._recent()}{request}"},
         ]
+
+    def _recent(self) -> str:
+        if not self.recent:
+            return ""
+        return "Recent conversation:\n" + "\n".join(self.recent) + "\n\n"
 
     def answer(self, question: str, digest: str, game_time: float) -> Iterator[str]:
         """Yield the answer sentence by sentence as it streams in."""
@@ -64,6 +87,7 @@ class Advisor:
             model=self.model,
             messages=self._messages(digest, f"The player asks: {question}"),
             stream=True,
+            extra_body=self.answer_extra,
         )
         raw, sent, spoken = "", 0, []
         for chunk in stream:
@@ -84,16 +108,21 @@ class Advisor:
         if rest := visible(raw)[sent:].strip():
             spoken.append(rest)
             yield rest
+        self.recent.extend([f"[{mmss(game_time)}] Player: {question}", f"You: {' '.join(spoken)}"])
         self._log("answer", game_time, start, question=question, text=" ".join(spoken))
 
     def tip(self, digest: str, game_time: float) -> str | None:
         start = time.monotonic()
         response = self.client.chat.completions.create(
-            model=self.model, messages=self._messages(digest, TIP_REQUEST)
+            model=self.model,
+            messages=self._messages(digest, TIP_REQUEST),
+            extra_body=self.tip_extra,
         )
         text = visible(response.choices[0].message.content or "").strip()
         # ponytail: a tip starting with "None" is dropped; use a structured reply if seen.
         tip = None if not text or text.upper().startswith("NONE") else text
+        if tip:
+            self.recent.append(f"[{mmss(game_time)}] You (tip): {tip}")
         usage = getattr(response, "usage", None)
         self._log(
             "tip",

@@ -16,7 +16,7 @@ class Immediate:
 
 class FakeAdvisor:
     def __init__(self, fail=False):
-        self.fail, self.tips = fail, 0
+        self.fail, self.tips, self.recent = fail, 0, []
 
     def tip(self, report, game_time):
         if self.fail:

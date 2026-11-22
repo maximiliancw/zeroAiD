@@ -83,3 +83,27 @@ def test_reasoning_endpoint_holds_speech_until_think_closes(tmp_path):
     endpoint = Endpoint(base_url="http://localhost/v1", model="m", reasoning=True)
     adv = Advisor(endpoint, 15, tmp_path / "log.jsonl", client=client)
     assert list(adv.answer("?", "# r", 1.0)) == ["Build houses."]
+
+
+def test_effort_per_request_kind(tmp_path):
+    endpoint = ENDPOINT.model_copy(update={"answer_effort": "low", "tip_effort": "off"})
+    completions = FakeCompletions(chunks=["Build a house."], content="Scout.")
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    adv = Advisor(endpoint, 15, tmp_path / "log.jsonl", client=client)
+    list(adv.answer("What now?", "digest", 60))
+    adv.tip("digest", 60)
+    answer, tip = (c["extra_body"] for c in completions.calls)
+    assert answer == {"thinking": {"type": "enabled"}, "reasoning_effort": "low"}
+    assert tip == {"thinking": {"type": "disabled"}}
+    assert advisor(tmp_path)[0].tip_extra == {}  # unset: server default, nothing sent
+
+
+def test_recent_conversation_is_sent_with_the_next_request(tmp_path):
+    adv, completions = advisor(tmp_path, chunks=["Build a house."], content="Scout west.")
+    list(adv.answer("I just queued a house.", "digest", 125))
+    adv.tip("digest", 130)
+    list(adv.answer("What now?", "digest", 140))
+    prompt = completions.calls[-1]["messages"][1]["content"]
+    assert "[2:05] Player: I just queued a house.\nYou: Build a house." in prompt
+    assert "You (tip): Scout west." in prompt
+    assert prompt.endswith("The player asks: What now?")

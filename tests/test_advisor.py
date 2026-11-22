@@ -71,7 +71,8 @@ def test_tip_none_and_think(tmp_path):
 
 def test_visible_drops_reasoning_without_opening_tag():
     assert (
-        visible("The user wants houses. </think>\n\nSire, build a house.") == "Sire, build a house."
+        visible("The user wants houses. </think>\n\nYour Highness, build a house.")
+        == "Your Highness, build a house."
     )
 
 
@@ -107,3 +108,21 @@ def test_recent_conversation_is_sent_with_the_next_request(tmp_path):
     assert "[2:05] Player: I just queued a house.\nYou: Build a house." in prompt
     assert "You (tip): Scout west." in prompt
     assert prompt.endswith("The player asks: What now?")
+
+
+def test_system_prompt_requires_affordable_options():
+    assert "marked affordable" in SYSTEM
+
+
+BONUSES = [
+    {"name": "Silver Owls", "description": "Workers +10% metal gather rate per phase advance."}
+]
+
+
+def test_brief_uses_only_the_given_bonuses_and_is_remembered(tmp_path):
+    adv, completions = advisor(tmp_path, content="We mine metal faster each phase, Your Highness.")
+    assert adv.brief("athen", BONUSES, 0.0) == "We mine metal faster each phase, Your Highness."
+    prompt = completions.calls[0]["messages"][1]["content"]
+    assert "Silver Owls: Workers +10% metal gather rate per phase advance." in prompt
+    assert "only" in prompt.lower()
+    assert "You (brief)" in adv._recent()

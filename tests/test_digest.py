@@ -2,11 +2,11 @@ import json
 import random
 from pathlib import Path
 
-from snapshots import snap
+from snapshots import economy, snap
 
 from zeroaid.alerts import Alerts
 from zeroaid.config import AlertConfig
-from zeroaid.digest import mmss, render, signature
+from zeroaid.digest import mmss, options, render, shortfall, signature
 
 FIXTURE = Path(__file__).parent / "fixtures/skirmish.jsonl"
 
@@ -29,9 +29,9 @@ def test_render_trends_over_window():
 
 def test_render_threats_alerts_and_options():
     threat = {"owner": 2, "count": 9, "classes": {"Cavalry": 9}, "near": "CivCentre", "dist": 40}
-    report = render([snap(60, threats=[threat])], ["Sire, our house is under attack!"])
+    report = render([snap(60, threats=[threat])], ["Your Highness, our house is under attack!"])
     assert "Player 2: 9 units (cavalry 9), 40 m from our civic center" in report
-    assert "- Sire, our house is under attack!" in report
+    assert "- Your Highness, our house is under attack!" in report
     assert "- Build: House" in report and "- Train: Hoplite" in report
     assert "- none visible" in render([snap(60)])
 
@@ -50,3 +50,62 @@ def test_recorded_match_renders_and_evaluates():
     report = render(snaps)
     assert report.startswith("# Game report at")
     assert f"Civilization: {snaps[-1]['civ']}" in report
+
+
+V2_OPTIONS = {
+    "build": {"Barracks": {"wood": 200, "stone": 100}, "House": {"wood": 150}},
+    "train": {"Hoplite": {"food": 50, "wood": 40}},
+}
+
+
+def test_shortfall_rounds_up_and_empty_means_affordable():
+    assert shortfall({"wood": 150}, {"wood": 149.6}) == {"wood": 1}
+    assert shortfall({"wood": 150}, {"wood": 150.0}) == {}
+    assert shortfall({"stone": 100}, {}) == {"stone": 100}
+
+
+def test_options_accepts_v1_lists_and_missing_key():
+    assert options(snap(0)) == {"build": {"House": {}}, "train": {"Hoplite": {}}}
+    s = snap(0)
+    del s["options"]
+    assert options(s) == {"build": {}, "train": {}}
+
+
+def test_render_options_with_costs_and_affordability():
+    res = {"food": 100, "wood": 150, "stone": 300, "metal": 0}
+    report = render([snap(60, v=2, res=res, options=V2_OPTIONS)])
+    assert (
+        "- Build: Barracks (wood 200, stone 100; need 50 wood), House (wood 150; affordable)"
+        in report
+    )
+    assert "- Train: Hoplite (food 50, wood 40; affordable)" in report
+
+
+def test_render_v1_and_missing_options():
+    assert "- Build: House\n" in render([snap(60)]) + "\n"
+    s = snap(60)
+    del s["options"]
+    assert "- Build: unknown" in render([s])
+
+
+def test_render_income_recent_vs_prior():
+    report = render(economy(300, lambda t: 300 if t < 240 else 150))
+    assert (
+        "- Income per minute (last 1:00 vs prior 2:00): food 150 (-150), wood 150 (-150),"
+        " stone 0 (+0), metal 0 (+0); total 300 (-50%)" in report
+    )  # vegetarianFood is not counted
+
+
+def test_render_income_needs_history_and_gathered():
+    econ = economy(800, lambda t: 300)
+    assert "Income" not in render(econ[200:280])  # restart: 158 s of history
+    assert "Income" in render(econ[200:])
+    assert "Income" not in render([snap(t) for t in range(0, 301, 2)])  # old mod
+    line = next(x for x in render(economy(300, lambda t: 0)).splitlines() if "Income" in x)
+    assert "total 0" in line and "%" not in line
+
+
+def test_recorded_v2_snapshot_shows_costs():
+    fixture = Path(__file__).parent / "fixtures/skirmish_v2.jsonl"
+    report = render([json.loads(fixture.read_text())])
+    assert "affordable" in report or "need " in report

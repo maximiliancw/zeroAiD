@@ -1,4 +1,4 @@
-"""Build v1 snapshots for tests. Fields mirror the spec's state.json contract."""
+"""Build v1 snapshots (pass v=2 and dict options for v2). Fields mirror the state.json contract."""
 
 
 def snap(t: float, **fields) -> dict:
@@ -26,3 +26,14 @@ def snap(t: float, **fields) -> dict:
         "buildMs": 3,
     }
     return base | fields
+
+
+def economy(until: float, rate, step: float = 2, **fields) -> list[dict]:
+    """v2 snapshots every step s up to until; food and wood are gathered at rate(t) per minute."""
+    out, total, t = [], 0.0, 0.0
+    while t <= until:
+        gathered = {"food": total, "wood": total, "stone": 0, "metal": 0, "vegetarianFood": total}
+        out.append(snap(t, v=2, gathered=gathered, **fields))
+        total += rate(t) * step / 60
+        t += step
+    return out

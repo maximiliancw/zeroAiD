@@ -10,38 +10,100 @@ from zeroaid.config import AlertConfig
 
 TEMPLATES: dict[str, list[str]] = {
     "attack": [
-        "Sire, our {target} is under attack!",
+        "Your Highness, our {target} is under attack!",
         "Enemies strike at our {target}!",
         "To arms! The {target} is under attack.",
     ],
     "army": [
         "An enemy army approaches our {near}: {count} units, mostly {main}.",
-        "Sire, {count} enemy units, mostly {main}, near our {near}.",
+        "Your Highness, {count} enemy units, mostly {main}, near our {near}.",
         "Enemy forces sighted by our {near}: {count} strong, mostly {main}.",
     ],
     "housing": [
-        "We need more houses, Sire. Our people have no room.",
+        "We need more houses, Your Highness. Our people have no room.",
         "Population is nearly at its limit. Build houses.",
         "Housing is almost full. Raise more houses.",
     ],
     "idle": [
-        "{n} workers stand idle, Sire.",
+        "{n} workers stand idle, Your Highness.",
         "Some of our people are idle: {n} workers await orders.",
         "{n} idle workers. Put them to work.",
     ],
+    "float_use": [
+        "{amount} {res} sits idle, Your Highness. Spend it on {option}.",
+        "We hoard {amount} {res}. We can afford {option}.",
+        "Your Highness, {amount} {res} lies unused. Consider {option}.",
+    ],
     "float": [
         "Our {res} piles up unused: {amount} in store.",
-        "Sire, we hoard {amount} {res}. Spend it.",
+        "Your Highness, we hoard {amount} {res}. Spend it.",
         "{amount} {res} sits idle in our stores.",
     ],
     "phase": [
         "We can now afford to advance to the {phase} phase.",
-        "Sire, the {phase} phase is within our means.",
+        "Your Highness, the {phase} phase is within our means.",
         "Our treasury allows the advance to the {phase} phase.",
+    ],
+    "income": [
+        "Your Highness, our income has fallen to {total} per minute. Our {res} fell most.",
+        "Our economy slows: {total} per minute now, and {res} fell most.",
+        "Income is down to {total} per minute, Your Highness. Look to our {res} gatherers.",
     ],
 }
 
 EVENT_FRESH = 10.0  # game seconds an event counts as news (snapshots arrive every 2 s)
+RESOURCES = ("food", "wood", "stone", "metal")  # the game's vegetarianFood is part of food
+INCOME_RECENT = 60.0  # game seconds
+INCOME_PRIOR = 120.0  # game seconds before the recent window
+
+
+def _gathered_at(history: Sequence[dict], t: float) -> dict | None:
+    """The latest snapshot at or before game time t that carries gathered totals."""
+    return next((h for h in reversed(history) if h["time"] <= t and "gathered" in h), None)
+
+
+def income(history: Sequence[dict], start: float, end: float = 0.0) -> dict[str, float] | None:
+    """Gathered per minute per resource from now-start to now-end; None without the data."""
+    now = history[-1]["time"]
+    a, b = _gathered_at(history, now - start), _gathered_at(history, now - end)
+    if a is None or b is None or b["time"] <= a["time"]:
+        return None
+    minutes = (b["time"] - a["time"]) / 60
+    return {r: (b["gathered"].get(r, 0) - a["gathered"].get(r, 0)) / minutes for r in RESOURCES}
+
+
+def income_windows(history: Sequence[dict]) -> tuple[dict[str, float], dict[str, float]] | None:
+    """(recent, prior) income, or None until both windows have data."""
+    recent = income(history, INCOME_RECENT)
+    prior = income(history, INCOME_RECENT + INCOME_PRIOR, INCOME_RECENT)
+    return (recent, prior) if recent is not None and prior is not None else None
+
+
+def options(snap: dict) -> dict[str, dict[str, dict[str, int]]]:
+    """Build and train options as {name: cost}; v1 snapshots list names without costs."""
+    raw = snap.get("options") or {}
+    return {
+        kind: v if isinstance(v := raw.get(kind, {}), dict) else {name: {} for name in v}
+        for kind in ("build", "train")
+    }
+
+
+def shortfall(cost: dict[str, int], res: dict[str, float]) -> dict[str, int]:
+    """What is missing to pay cost; empty when affordable."""
+    return {r: math.ceil(n - res.get(r, 0)) for r, n in cost.items() if res.get(r, 0) < n}
+
+
+def spend_option(snap: dict, res: str) -> str | None:
+    """The priciest affordable option that spends res, for a concrete resource alert."""
+    have = snap.get("res", {})
+    fits = [
+        (sum(cost.values()), name)
+        for kind in options(snap).values()
+        for name, cost in kind.items()
+        if res in cost and not shortfall(cost, have)
+    ]
+    return max(fits)[1] if fits else None
+
 
 Candidate = tuple[str, float, str, dict]  # key, cooldown, template, fields
 
@@ -69,6 +131,8 @@ class Alerts:
         self._said: dict[str, str] = {}
         self._above: dict[str, float] = {}
         self._event_seq = 0
+        self._fight = -math.inf  # game time of the last attack event or visible threat
+        self._dropping = False  # the previous snapshot already showed the drop
 
     def evaluate(self, history: Sequence[dict]) -> list[Alert]:
         now = history[-1]["time"]
@@ -104,6 +168,9 @@ class Alerts:
                 fields = {"count": t["count"], "main": label(main), "near": label(t["near"])}
                 yield f"army:{t['owner']}:{t['near']}", c.army_cooldown, "army", fields
 
+        if attacked or snap.get("threats"):
+            self._fight = now
+
         pop, cap = snap.get("pop", 0), snap.get("popCap", 0)
         if (
             0 < cap < snap.get("popMax", math.inf)
@@ -125,12 +192,24 @@ class Alerts:
                 floating.append((amount, name))
         if floating:  # one shared cooldown: name only the biggest pile
             amount, name = max(floating)
-            yield "float", c.float_cooldown, "float", {"res": name, "amount": round(amount)}
+            fields = {"res": name, "amount": round(amount)}
+            if option := spend_option(snap, name):
+                yield "float", c.float_cooldown, "float_use", fields | {"option": option}
+            else:
+                yield "float", c.float_cooldown, "float", fields
 
         nxt = snap.get("nextPhase")
         if (
             nxt
             and not any(r.startswith("phase_") for r in snap.get("researching", []))
-            and all(res.get(k, 0) >= v for k, v in nxt["cost"].items())
+            and not shortfall(nxt["cost"], res)
         ):
             yield "phase", c.phase_cooldown, "phase", {"phase": nxt["name"]}
+
+        rate, before = income_windows(history) or ({}, {})
+        total, prior = sum(rate.values()), sum(before.values())
+        drop = prior > 0 and total <= (1 - c.income_drop) * prior
+        if drop and self._dropping and now - self._fight >= c.income_quiet:
+            fell = min(RESOURCES, key=lambda r: rate[r] - before[r])
+            yield "income", c.income_cooldown, "income", {"total": round(total), "res": fell}
+        self._dropping = drop

@@ -1,9 +1,9 @@
 import random
 from itertools import pairwise
 
-from snapshots import snap
+from snapshots import economy, snap
 
-from zeroaid.alerts import Alerts, label
+from zeroaid.alerts import Alerts, label, spend_option
 from zeroaid.config import AlertConfig
 
 
@@ -104,3 +104,80 @@ def test_old_events_are_not_announced_after_restart():
     fresh_attack = attack(6) | {"time": 590.0}
     assert run(fresh(), snap(600, events=[old])) == [[]]
     assert run(fresh(), snap(600, events=[old, fresh_attack])) == [["attack:House"]]
+
+
+SPEND_OPTIONS = {
+    "build": {"Fortress": {"wood": 1000, "stone": 1000}, "House": {"wood": 150}, "Field": {}},
+    "train": {"Archer": {"food": 50, "wood": 50}},
+}
+
+
+def test_spend_option_picks_priciest_affordable_user_of_resource():
+    rich = {"food": 100, "wood": 1500, "stone": 100, "metal": 0}
+    s = snap(0, v=2, res=rich, options=SPEND_OPTIONS)
+    assert spend_option(s, "wood") == "House"  # Fortress needs stone, Field is free
+    s["res"] = rich | {"stone": 1200}
+    assert spend_option(s, "wood") == "Fortress"
+    assert spend_option(s, "metal") is None
+
+
+def test_float_alert_names_option_or_falls_back():
+    rich = {"food": 100, "wood": 1500, "stone": 100, "metal": 100}
+    with_opts = [snap(t, v=2, res=rich, options=SPEND_OPTIONS) for t in (10, 40)]
+    alerts = fresh()
+    alerts.evaluate(with_opts[:1])
+    (alert,) = alerts.evaluate(with_opts)
+    assert alert.key == "float" and "House" in alert.text
+    plain = [snap(t, res=rich) for t in (10, 40)]
+    alerts = fresh()
+    alerts.evaluate(plain[:1])
+    (alert,) = alerts.evaluate(plain)
+    assert "1500" in alert.text and "wood" in alert.text and "House" not in alert.text
+
+
+THREAT = {"owner": 2, "count": 1, "classes": {"Infantry": 1}, "near": "House", "dist": 100}
+
+
+def income_alerts(snaps, **cfg):
+    """(time, text) of every income alert while feeding snaps in order."""
+    alerts, history, out = fresh(**cfg), [], []
+    for s in snaps:
+        history.append(s)
+        out += [(s["time"], a.text) for a in alerts.evaluate(history) if a.key == "income"]
+    return out
+
+
+def slump():
+    """Food and wood fall from 300 to 150 per minute at 5:00."""
+    return economy(600, lambda t: 300 if t < 300 else 150)
+
+
+def test_income_alert_fires_once_on_a_clear_drop():
+    ((time, text),) = income_alerts(slump())
+    assert 330 < time <= 340  # the drop reaches 25% at 5:30, held on the next snapshot
+    assert "food" in text
+
+
+def test_income_alert_silent_when_steady_or_zero():
+    assert income_alerts(economy(600, lambda t: 300)) == []
+    assert income_alerts(economy(600, lambda t: 0)) == []
+
+
+def test_income_alert_quiet_during_and_after_a_fight():
+    def fight(until):
+        snaps = slump()
+        for s in snaps:
+            if 290 <= s["time"] <= until:
+                s["threats"] = [THREAT]
+        return snaps
+
+    assert [t for t, _ in income_alerts(fight(330))] == [390.0]  # 60 s after the last threat
+    assert income_alerts(fight(400)) == []  # by 7:40 the drop is under 25%
+
+
+def test_income_alert_quiet_after_an_attack_event():
+    snaps = slump()
+    for s in snaps:
+        if s["time"] == 330:
+            s["events"] = [attack(1, 330.0)]
+    assert [t for t, _ in income_alerts(snaps)] == [390.0]

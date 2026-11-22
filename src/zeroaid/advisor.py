@@ -16,7 +16,7 @@ from zeroaid.digest import mmss
 log = logging.getLogger(__name__)
 
 SYSTEM = """You are the royal advisor of a player in the real-time strategy game 0 A.D. \
-Speak to the player as "Sire". Be brief and concrete.
+Speak to the player as "Your Highness". Be brief and concrete.
 
 Game basics: matches go through the village, town and city phases; each advance unlocks \
 buildings, units and technologies. Workers gather food, wood, stone and metal. Houses raise the \
@@ -26,6 +26,8 @@ ranged infantry, ranged infantry beats spearmen; siege engines and elephants bre
 Rules:
 - Use only facts from the game report. If the report does not show something, say you cannot see it.
 - Name only buildings and units listed under Options.
+- An option with a cost may be recommended only if marked affordable; otherwise say which \
+resource to gather for it. Options without a cost are always fine.
 - Buildings under construction already count: do not advise building them again.
 - The recent conversation is what the player and you said a moment ago; trust it over the \
 report when the report lags behind.
@@ -35,6 +37,11 @@ report when the report lags behind.
 TIP_REQUEST = (
     "Give one tip for the next few minutes, or reply with exactly NONE if nothing important "
     "needs saying. Prefer NONE. Do not repeat alerts already given."
+)
+BRIEF_REQUEST = (
+    "The match has just begun. Brief the player on the civilization above: name each bonus in "
+    "plain words and say what it means for how to play. Use only the bonuses listed, and give "
+    "this one brief instead of a recommendation. At most three sentences."
 )
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -113,27 +120,35 @@ class Advisor:
 
     def tip(self, digest: str, game_time: float) -> str | None:
         start = time.monotonic()
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=self._messages(digest, TIP_REQUEST),
-            extra_body=self.tip_extra,
-        )
-        text = visible(response.choices[0].message.content or "").strip()
+        text, usage = self._complete(digest, TIP_REQUEST)
         # ponytail: a tip starting with "None" is dropped; use a structured reply if seen.
         tip = None if not text or text.upper().startswith("NONE") else text
         if tip:
             self.recent.append(f"[{mmss(game_time)}] You (tip): {tip}")
-        usage = getattr(response, "usage", None)
-        self._log(
-            "tip",
-            game_time,
-            start,
-            text=tip,
-            none=tip is None,
-            tokens_in=getattr(usage, "prompt_tokens", None),
-            tokens_out=getattr(usage, "completion_tokens", None),
-        )
+        self._log("tip", game_time, start, text=tip, none=tip is None, **usage)
         return tip
+
+    def brief(self, civ: str, bonuses: list[dict], game_time: float) -> str:
+        """Spoken opening brief on the civilization, from the game's own bonus texts."""
+        start = time.monotonic()
+        facts = "\n".join(f"- {b['name']}: {b['description']}" for b in bonuses)
+        text, usage = self._complete(f"# Civilization: {civ}\n{facts}", BRIEF_REQUEST)
+        if text:
+            self.recent.append(f"[{mmss(game_time)}] You (brief): {text}")
+        self._log("brief", game_time, start, text=text, **usage)
+        return text
+
+    def _complete(self, digest: str, request: str) -> tuple[str, dict]:
+        """One non-streamed request with tip effort: (visible text, token counts)."""
+        response = self.client.chat.completions.create(
+            model=self.model, messages=self._messages(digest, request), extra_body=self.tip_extra
+        )
+        usage = getattr(response, "usage", None)
+        tokens = {
+            "tokens_in": getattr(usage, "prompt_tokens", None),
+            "tokens_out": getattr(usage, "completion_tokens", None),
+        }
+        return visible(response.choices[0].message.content or "").strip(), tokens
 
     def _log(self, kind: str, game_time: float, start: float, **fields) -> None:
         latency = round(time.monotonic() - start, 2)

@@ -1,7 +1,7 @@
 import json
 import os
 
-from zeroaid.bridge import KEEP_LINES, Bridge
+from zeroaid.bridge import HISTORY_SECONDS, KEEP_LINES, Bridge
 
 
 def write_state(folder, seq, **fields):
@@ -31,7 +31,7 @@ def test_poll_skips_partial_and_wrong_version_files(tmp_path):
     (tmp_path / "state.json").write_text('{"v": 1, "seq": ')
     os.utime(tmp_path / "state.json", (1, 1))
     assert bridge.poll() is None
-    write_state(tmp_path, 2, v=2)
+    write_state(tmp_path, 2, v=99)
     assert bridge.poll() is None
     write_state(tmp_path, 3)
     assert bridge.poll()["seq"] == 3
@@ -141,3 +141,19 @@ def test_rewrite_of_same_snapshot_counts_as_alive_but_not_new(tmp_path):
     os.utime(tmp_path / "state.json", (5, 5))  # the paused game's heartbeat rewrite
     assert bridge.poll(now=3.0) is None
     assert bridge.last_write == 3.0
+
+
+def test_poll_accepts_state_v2(tmp_path):
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1, v=2)
+    assert bridge.poll() is not None
+
+
+def test_history_spans_game_time_at_slow_speed(tmp_path):
+    bridge = Bridge(tmp_path)
+    for seq in range(1, 401):  # 0.5x speed: 1 game second per 2 s snapshot
+        write_state(tmp_path, seq, time=seq * 1.0)
+        bridge.poll()
+    times = [s["time"] for s in bridge.history]
+    assert times[-1] - times[0] >= 180  # the income windows still fit
+    assert times[-1] - times[0] <= HISTORY_SECONDS  # and old snapshots still drop out

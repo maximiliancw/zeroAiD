@@ -8,18 +8,26 @@ import time
 from collections import deque
 from pathlib import Path
 
+from zeroaid.alerts import INCOME_PRIOR, INCOME_RECENT
+
 log = logging.getLogger(__name__)
 
 VERSION = 1
+STATE_VERSIONS = (1, 2)  # state.json: v2 adds option costs and enemy sightings
 STALE_AFTER = 10.0  # seconds without a new snapshot
 KEEP_LINES = 10
+# Game seconds, not a snapshot count: snapshots come every 2 s of real time at any game speed.
+HISTORY_SECONDS = 2 * (INCOME_RECENT + INCOME_PRIOR)  # income windows with a margin
+# A paused game keeps sending snapshots without game time passing; cap them too.
+# ponytail: assumes about one snapshot per game second, raise if slow game speeds cut history.
+HISTORY_MAX = 2 * int(HISTORY_SECONDS)
 
 
 class Bridge:
-    def __init__(self, folder: Path, history: int = 100) -> None:
+    def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.session = time.time()
-        self.history: deque[dict] = deque(maxlen=history)  # 100 snapshots ≈ 200 s of play
+        self.history: deque[dict] = deque(maxlen=HISTORY_MAX)
         self._mtime = 0.0
         self._last_new = 0.0
         self.last_write = -math.inf  # last valid state.json write, incl. paused-game heartbeats
@@ -42,7 +50,7 @@ class Bridge:
         except (OSError, ValueError):
             return None  # absent, or caught mid-write: retry on the next poll
         self._mtime = mtime
-        if not isinstance(snap, dict) or snap.get("v") != VERSION:
+        if not isinstance(snap, dict) or snap.get("v") not in STATE_VERSIONS:
             return None
         self.last_write = time.monotonic() if now is None else now
         if self.history and snap.get("match") != self.history[-1].get("match"):
@@ -50,6 +58,8 @@ class Bridge:
         elif self.history and snap.get("seq") == self.history[-1].get("seq"):
             return None
         self.history.append(snap)
+        while snap.get("time", 0) - self.history[0].get("time", 0) > HISTORY_SECONDS:
+            self.history.popleft()
         self._last_new = time.monotonic() if now is None else now
         return snap
 

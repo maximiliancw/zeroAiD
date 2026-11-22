@@ -4,7 +4,8 @@
  * moddata/zeroaid/advice.json as chat. Does nothing in multiplayer.
  */
 var g_ZeroAiD = {
-	"version": 1,
+	"version": 1, // advice.json and talk.json
+	"stateVersion": 2,
 	"dir": "moddata/zeroaid/",
 	"interval": 2000,
 	"threatRadius": 150,
@@ -67,14 +68,28 @@ function zeroAiDWatch(type, toEvent)
 	};
 }
 
+// The non-zero costs of the four resources Python knows.
+function zeroAiDCost(cost)
+{
+	const out = {};
+	if (!cost)
+		return out;
+	for (const res of ["food", "wood", "stone", "metal"])
+		if (cost[res])
+			out[res] = cost[res];
+	return out;
+}
+
 function zeroAiDOptions(own)
 {
 	// The raw interface call, not the session's GetTemplateData: that one translates names,
 	// and the advisor's prompt is English.
-	const name = tpl => {
+	const entry = tpl => {
 		const data = Engine.GuiInterfaceCall("GetTemplateData", { "templateName": tpl, "player": g_ViewedPlayer });
-		return data && data.name && data.name.generic || tpl;
+		// ponytail: ignores technology cost modifiers, like the phase cost below.
+		return [data && data.name && data.name.generic || tpl, zeroAiDCost(data && data.cost)];
 	};
+	const unique = tpls => Object.fromEntries([...new Set(tpls)].map(entry));  // the digest sorts
 	const builders = own.filter(s => s.builder).map(s => s.id);
 	const build = builders.length ?
 		Engine.GuiInterfaceCall("GetAllBuildableEntities", { "entities": builders }) : [];
@@ -82,10 +97,7 @@ function zeroAiDOptions(own)
 	for (const s of own)
 		if (s.trainer)
 			train.push(...s.trainer.entities);
-	return {
-		"build": [...new Set(build.map(name))].sort(),
-		"train": [...new Set(train.map(name))].sort()
-	};
+	return { "build": unique(build), "train": unique(train) };
 }
 
 function zeroAiDNextPhase(own, me)
@@ -101,12 +113,8 @@ function zeroAiDNextPhase(own, me)
 			const data = GetTechnologyData(tech, me.civ);
 			if (!data)
 				continue;
-			const cost = {};
-			for (const res of ["food", "wood", "stone", "metal"])
-				if (data.cost[res])
-					cost[res] = data.cost[res];
 			// ponytail: ignores researcher cost multipliers; read techCostMultiplier if civs differ visibly.
-			return { "name": next, "cost": cost };
+			return { "name": next, "cost": zeroAiDCost(data.cost) };
 		}
 	return null;
 }
@@ -186,14 +194,17 @@ function zeroAiDSnapshot()
 	}
 	const idle = classes => Engine.GuiInterfaceCall("FindIdleUnits", { "idleClasses": classes, "excludeUnits": [] }).length;
 	const snapshot = {
-		"v": g_ZeroAiD.version,
+		"v": g_ZeroAiD.stateVersion,
 		"seq": ++g_ZeroAiD.seq,
 		"time": sim.timeElapsed / 1000,
 		"match": g_ZeroAiD.match,
 		"player": g_ViewedPlayer,
 		"civ": me.civ,
+		// The game's own bonus texts (the session's g_CivData), for the opening civ brief.
+		"civBonuses": (g_CivData[me.civ]?.CivBonuses || []).map(b => ({ "name": b.Name, "description": b.Description })),
 		"phase": me.phase,
 		"res": me.resourceCounts,
+		"gathered": me.statistics?.resourcesGathered,
 		"pop": me.popCount,
 		"popCap": me.popLimit,
 		"popMax": me.popMax,
@@ -244,13 +255,17 @@ function zeroAiDReadAdvice()
 function zeroAiDUpdate()
 {
 	const now = Date.now();
-	if (now - g_ZeroAiD.lastWrite < g_ZeroAiD.interval || g_ViewedPlayer < 1)
+	if (g_ViewedPlayer < 1)
 		return;
-	g_ZeroAiD.lastWrite = now;
 	try
 	{
-		g_ZeroAiD.last = zeroAiDSnapshot();
-		Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last);
+		if (now - g_ZeroAiD.lastWrite >= g_ZeroAiD.interval)
+		{
+			g_ZeroAiD.lastWrite = now;
+			g_ZeroAiD.last = zeroAiDSnapshot();
+			Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last);
+		}
+		// Every turn, not every snapshot: a chat line should appear as its speech starts.
 		zeroAiDReadAdvice();
 	}
 	catch (e)

@@ -2,10 +2,17 @@
 
 from collections.abc import Sequence
 
-from zeroaid.alerts import label
+from zeroaid.alerts import (
+    INCOME_PRIOR,
+    INCOME_RECENT,
+    RESOURCES,
+    income_windows,
+    label,
+    options,
+    shortfall,
+)
 
 TREND_WINDOW = 180.0  # game seconds
-RESOURCES = ("food", "wood", "stone", "metal")
 
 
 def mmss(seconds: float) -> str:
@@ -28,6 +35,29 @@ def _event(e: dict) -> str:
             return str(other)
 
 
+def _option(name: str, cost: dict[str, int], res: dict[str, float]) -> str:
+    if not cost:
+        return name
+    missing = shortfall(cost, res)
+    status = (
+        "need " + ", ".join(f"{n} {r}" for r, n in missing.items()) if missing else "affordable"
+    )
+    return f"{name} ({', '.join(f'{r} {n}' for r, n in cost.items())}; {status})"
+
+
+def _income(history: Sequence[dict]) -> list[str]:
+    if not (windows := income_windows(history)):
+        return []
+    recent, prior = windows
+    parts = ", ".join(f"{r} {recent[r]:.0f} ({recent[r] - prior[r]:+.0f})" for r in RESOURCES)
+    total, before = sum(recent.values()), sum(prior.values())
+    change = f" ({(total - before) / before:+.0%})" if before else ""
+    return [
+        f"- Income per minute (last {mmss(INCOME_RECENT)} vs prior {mmss(INCOME_PRIOR)}):"
+        f" {parts}; total {total:.0f}{change}"
+    ]
+
+
 def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     s = history[-1]
     now = s["time"]
@@ -41,6 +71,7 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
         f"# Game report at {mmss(now)}",
         f"- Civilization: {s.get('civ', '?')}, phase: {s.get('phase') or 'village'}",
         f"- Resources (change over last {mmss(now - past['time'])}): {trend}",
+        *_income(history),
         f"- Population: {s.get('pop', 0)}/{s.get('popCap', 0)} (max {s.get('popMax', '?')})",
         f"- Idle: {idle.get('workers', 0)} workers, {idle.get('military', 0)} soldiers",
         f"- Units: {_counts(own.get('units', {}))}",
@@ -63,12 +94,11 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     ]
     lines.append("## Alerts already given")
     lines += [f"- {a}" for a in recent_alerts] or ["- none"]
-    options = s.get("options", {})
-    lines += [
-        "## Options (use only these names)",
-        f"- Build: {', '.join(options.get('build', [])) or 'unknown'}",
-        f"- Train: {', '.join(options.get('train', [])) or 'unknown'}",
-    ]
+    opts = options(s)
+    lines.append("## Options (use only these names)")
+    for kind in ("build", "train"):
+        listed = ", ".join(_option(n, c, res) for n, c in sorted(opts[kind].items()))
+        lines.append(f"- {kind.capitalize()}: {listed or 'unknown'}")
     return "\n".join(lines)
 
 

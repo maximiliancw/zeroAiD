@@ -151,3 +151,67 @@ def test_recording_asks_only_for_long_enough_clips(monkeypatch):
     FakeStream.last.feed(b"\x00\x00" * 16000)
     voice.stop_recording()
     assert asked.wait(1)
+
+
+def test_deepseek_speech_tools(monkeypatch):
+    import httpx2
+
+    from zeroaid.config import Endpoint, Speech
+    from zeroaid.voice import Voice
+
+    calls = []
+
+    def post(url, **kw):
+        calls.append((url, kw))
+        body = b'{"text": " Wo ist mein Heer? "}' if url.endswith("asr") else b"RIFF"
+        return httpx2.Response(200, content=body, request=httpx2.Request("POST", url))
+
+    monkeypatch.setattr(httpx2, "post", post)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    base = "https://api.deepseek.com/v1/"
+    stt = Endpoint(base_url=base, api="deepseek")
+    tts = Speech(base_url=base, api="deepseek", voice="tide")
+    voice = Voice(stt, tts, 1, SpeechQueue(), print)
+
+    assert voice.transcribe(b"\0\0" * 1600) == "Wo ist mein Heer?"
+    assert voice.synthesize("Hail") == b"RIFF"
+    (asr_url, asr), (tts_url, tts_kw) = calls
+    assert asr_url == "https://api.deepseek.com/v1/tools/asr"
+    assert asr["headers"] == {"Authorization": "Bearer k"}
+    assert asr["files"]["file"][1][:4] == b"RIFF"
+    assert tts_url.endswith("/tools/tts") and tts_kw["json"] == {"text": "Hail", "voice_id": "tide"}
+
+
+def test_openai_endpoint_still_needs_a_model():
+    import pytest
+    from pydantic import ValidationError
+
+    from zeroaid.config import Endpoint
+
+    with pytest.raises(ValidationError, match="model is required"):
+        Endpoint(base_url="x")
+
+
+def test_empty_transcript_is_spoken_and_logs_level(caplog):
+    import logging
+
+    from zeroaid.voice import SILENT
+
+    q = SpeechQueue()
+    voice = make_voice(q)
+    voice.transcribe = lambda pcm: ""
+    with caplog.at_level(logging.INFO):
+        voice._ask(b"\x00\x00" * 8000)
+    assert q.get(0) == ("answer", SILENT)
+    assert "peak level 0" in caplog.text
+
+
+def test_spell_numbers_for_deepseek_tts():
+    from zeroaid.voice import spell_numbers
+
+    assert spell_numbers("we hoard 3964 food") == (
+        "we hoard three thousand nine hundred sixty-four food"
+    )
+    assert spell_numbers("pop 45/50, 0 idle, 100000 wood") == (
+        "pop forty-five of fifty, zero idle, one hundred thousand wood"
+    )

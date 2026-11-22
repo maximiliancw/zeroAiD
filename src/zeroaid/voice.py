@@ -8,10 +8,13 @@ import heapq
 import io
 import logging
 import math
+import re
 import threading
 import time
 import wave
 from collections.abc import Callable
+
+import httpx2
 
 from zeroaid.config import Endpoint, Speech
 
@@ -23,7 +26,34 @@ RATE = 16000
 MIN_SECONDS = 0.3
 NOT_HEARD = "I could not understand you, Sire. Speech recognition is unavailable."
 NO_MIC = "I cannot hear you, Sire. No microphone is available."
+SILENT = "I heard nothing, Sire. Check that zeroAiD may use the microphone."
 DTYPES = {1: "uint8", 2: "int16", 4: "int32"}
+
+
+ONES = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen"
+    " fifteen sixteen seventeen eighteen nineteen"
+).split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def number_words(n: int) -> str:
+    """English words for 0..999999; DeepSeek TTS reads bare digits as Chinese."""
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("-" + ONES[n % 10] if n % 10 else "")
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + (" " + number_words(n % 100) if n % 100 else "")
+    if n < 1_000_000:
+        rest = n % 1000
+        return number_words(n // 1000) + " thousand" + (" " + number_words(rest) if rest else "")
+    return str(n)
+
+
+def spell_numbers(text: str) -> str:
+    text = re.sub(r"(\d+)\s*/\s*(\d+)", r"\1 of \2", text)  # population "45/50"
+    return re.sub(r"\d+", lambda m: number_words(int(m.group())), text)
 
 
 class SpeechQueue:
@@ -91,6 +121,7 @@ class Voice:
         self.stt, self.tts, self.queue, self.on_question = stt, tts, queue, on_question
         self.stt_client = stt.client(timeout)
         self.tts_client = tts.client(timeout)
+        self.timeout = timeout
         self._stream = None
         self._frames: list[bytes] = []
         self._last_error = -math.inf
@@ -129,13 +160,29 @@ class Voice:
         if len(pcm) >= MIN_SECONDS * RATE * 2:
             threading.Thread(target=self._ask, args=(pcm,), daemon=True).start()
 
+    def _deepseek(self, endpoint: Endpoint, tool: str, **kw) -> httpx2.Response:
+        response = httpx2.post(
+            f"{endpoint.base_url.rstrip('/')}/tools/{tool}",
+            headers={"Authorization": f"Bearer {endpoint.api_key()}"},
+            timeout=self.timeout,
+            **kw,
+        )
+        response.raise_for_status()
+        return response
+
     def transcribe(self, pcm: bytes) -> str:
+        if self.stt.api == "deepseek":
+            files = {"file": ("question.wav", wav_bytes(pcm), "audio/wav")}
+            return self._deepseek(self.stt, "asr", files=files).json()["text"].strip()
         result = self.stt_client.audio.transcriptions.create(
             model=self.stt.model, file=("question.wav", wav_bytes(pcm), "audio/wav")
         )
         return result.text.strip()
 
     def synthesize(self, text: str) -> bytes:
+        if self.tts.api == "deepseek":
+            body = {"text": spell_numbers(text), "voice_id": self.tts.voice}
+            return self._deepseek(self.tts, "tts", json=body).content
         response = self.tts_client.audio.speech.create(
             model=self.tts.model, voice=self.tts.voice, input=text, response_format="wav"
         )
@@ -158,9 +205,16 @@ class Voice:
             self._error("speech-to-text", e)
             self.queue.put("answer", NOT_HEARD)
             return
-        if text:
-            log.info("question: %s", text)
-            self.on_question(text)
+        if not text:
+            # All-zero audio means macOS denied the microphone to this process without a prompt.
+            peak = max(memoryview(pcm).cast("h"), key=abs, default=0)
+            log.info(
+                "empty transcript, %.1f s, peak level %d of 32767", len(pcm) / 2 / RATE, abs(peak)
+            )
+            self.queue.put("answer", SILENT)
+            return
+        log.info("question: %s", text)
+        self.on_question(text)
 
     def _speak_forever(self) -> None:
         while True:

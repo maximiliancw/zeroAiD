@@ -1,0 +1,20 @@
+# Configuration file for `prek`, a git hook framework written in Rust.
+# See https://prek.j178.dev for more information.
+#:schema https://www.schemastore.org/prek.json
+
+[[repos]]
+repo = "local"
+hooks = [
+    { id = "ruff-check", name = "ruff check", entry = "uv run ruff check --force-exclude", language = "system", types_or = [
+        "python",
+        "pyi",
+    ] },
+    { id = "ruff-format", name = "ruff format", entry = "uv run ruff format --check --force-exclude", language = "system", types_or = [
+        "python",
+        "pyi",
+    ] },
+    { id = "ty", name = "ty check", entry = "uv run ty check", language = "system", pass_filenames = false, types_or = [
+        "python",
+        "pyi",
+    ] },
+]

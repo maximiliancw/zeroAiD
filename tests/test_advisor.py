@@ -110,6 +110,23 @@ def test_recent_conversation_is_sent_with_the_next_request(tmp_path):
     assert prompt.endswith("The player asks: What now?")
 
 
+def test_tips_get_their_own_timeout(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_client(self, timeout):
+        seen.append(timeout)
+        return SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions(content="Scout.")))
+
+    monkeypatch.setattr(Endpoint, "client", fake_client)
+    adv = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", tip_timeout=40)
+    adv.tip("# r", 1.0)
+    assert seen == [15, 40]
+    assert adv.client is not adv.tip_client
+    injected = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    shared = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=injected, tip_timeout=40)
+    assert shared.tip_client is injected
+
+
 def test_system_prompt_requires_affordable_options():
     assert "marked affordable" in SYSTEM
 

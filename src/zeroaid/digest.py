@@ -8,6 +8,7 @@ from zeroaid.alerts import (
     RESOURCES,
     income_windows,
     label,
+    one_off,
     options,
     shortfall,
 )
@@ -95,9 +96,12 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     lines.append("## Alerts already given")
     lines += [f"- {a}" for a in recent_alerts] or ["- none"]
     opts = options(s)
+    once = one_off(s)  # heroes and wonders: "affordable" is no reason to name them
     lines.append("## Options (use only these names)")
     for kind in ("build", "train"):
-        listed = ", ".join(_option(n, c, res) for n, c in sorted(opts[kind].items()))
+        listed = ", ".join(
+            _option(n, c, res) for n, c in sorted(opts[kind].items()) if n not in once
+        )
         lines.append(f"- {kind.capitalize()}: {listed or 'unknown'}")
     return "\n".join(lines)
 

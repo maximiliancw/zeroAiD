@@ -143,9 +143,11 @@ def test_rewrite_of_same_snapshot_counts_as_alive_but_not_new(tmp_path):
     assert bridge.last_write == 3.0
 
 
-def test_poll_accepts_state_v2(tmp_path):
+def test_poll_accepts_state_v2_and_v3(tmp_path):
     bridge = Bridge(tmp_path)
     write_state(tmp_path, 1, v=2)
+    assert bridge.poll() is not None
+    write_state(tmp_path, 2, v=3)
     assert bridge.poll() is not None
 
 

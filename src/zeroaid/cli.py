@@ -74,14 +74,16 @@ class Runner:
         self.cfg = cfg
         self.bridge = bridge or Bridge(cfg.exchange_dir())
         log_path = config_path().parent / "advisor.jsonl"
-        self.advisor = advisor or Advisor(cfg.llm, cfg.llm_timeout, log_path)
+        self.advisor = advisor or Advisor(
+            cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout
+        )
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.speech: SpeechQueue | None = None
         self.voice: Voice | None = None
         self.talk_started: float | None = None
         self.match = None
         self.alerts = Alerts(cfg.alerts)
-        self.recent: deque[str] = deque(maxlen=5)
+        self.recent: deque[str] = deque(maxlen=12)  # what the tip prompt must not repeat
         self.next_tip = 0.0
         self.tip_sig: tuple | None = None
         self._failing = False
@@ -143,18 +145,22 @@ class Runner:
                 spoken = True
             return spoken
 
-        if not self._guard(answer) and was_failing:
+        if not self._guard(answer, announce_failure=True) and was_failing:
             self.say("answer", CANNOT_ANSWER, chat=False)
 
-    def _guard(self, fn, *args):
-        """Run an LLM call; on failure warn at most once a minute and tell the player once."""
+    def _guard(self, fn, *args, announce_failure: bool = False):
+        """Run an LLM call; on failure warn at most once a minute.
+
+        Only a question the player asked is answered with UNAVAILABLE: a tip that fails is
+        dropped silently, since nobody asked for it and the next one comes in a few minutes.
+        """
         try:
             result = fn(*args)
         except Exception as e:  # an endpoint failure must leave alerts running
             if time.monotonic() - self._last_error >= 60:
                 log.warning("advisor call failed: %s", e)
                 self._last_error = time.monotonic()
-            if not self._failing:
+            if announce_failure and not self._failing:
                 self._failing = True
                 self.say("answer", UNAVAILABLE)
             return None

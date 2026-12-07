@@ -13,7 +13,7 @@ from zeroaid.alerts import INCOME_PRIOR, INCOME_RECENT
 log = logging.getLogger(__name__)
 
 VERSION = 1
-STATE_VERSIONS = (1, 2)  # state.json: v2 adds option costs and enemy sightings
+STATE_VERSIONS = (1, 2, 3)  # v2 adds option costs and enemy sightings, v3 one-off options
 STALE_AFTER = 10.0  # seconds without a new snapshot
 KEEP_LINES = 10
 # Game seconds, not a snapshot count: snapshots come every 2 s of real time at any game speed.

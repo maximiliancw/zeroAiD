@@ -81,6 +81,18 @@ def test_render_options_with_costs_and_affordability():
     assert "- Train: Hoplite (food 50, wood 40; affordable)" in report
 
 
+def test_render_hides_one_off_options():
+    opts = V2_OPTIONS | {
+        "build": V2_OPTIONS["build"] | {"Germania Triumphant": {"wood": 1000}},
+        "train": V2_OPTIONS["train"] | {"Pericles": {"food": 200}},
+        "oneOff": ["Germania Triumphant", "Pericles"],
+    }
+    res = {"food": 900, "wood": 900, "stone": 900, "metal": 900}
+    report = render([snap(60, v=3, res=res, options=opts)])
+    assert "Germania Triumphant" not in report and "Pericles" not in report
+    assert "House (wood 150; affordable)" in report  # the rest still listed
+
+
 def test_render_v1_and_missing_options():
     assert "- Build: House\n" in render([snap(60)]) + "\n"
     s = snap(60)

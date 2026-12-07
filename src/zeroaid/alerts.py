@@ -53,6 +53,7 @@ TEMPLATES: dict[str, list[str]] = {
 
 EVENT_FRESH = 10.0  # game seconds an event counts as news (snapshots arrive every 2 s)
 RESOURCES = ("food", "wood", "stone", "metal")  # the game's vegetarianFood is part of food
+IDLE_WORSEN_STEP = 5  # workers; a smaller change waits for the cooldown instead of nagging
 INCOME_RECENT = 60.0  # game seconds
 INCOME_PRIOR = 120.0  # game seconds before the recent window
 
@@ -93,19 +94,24 @@ def shortfall(cost: dict[str, int], res: dict[str, float]) -> dict[str, int]:
     return {r: math.ceil(n - res.get(r, 0)) for r, n in cost.items() if res.get(r, 0) < n}
 
 
+def one_off(snap: dict) -> set[str]:
+    """Options the player can own only once (heroes, wonders); v2 snapshots carry none."""
+    return set((snap.get("options") or {}).get("oneOff") or ())
+
+
 def spend_option(snap: dict, res: str) -> str | None:
     """The priciest affordable option that spends res, for a concrete resource alert."""
-    have = snap.get("res", {})
+    have, once = snap.get("res", {}), one_off(snap)
     fits = [
         (sum(cost.values()), name)
         for kind in options(snap).values()
         for name, cost in kind.items()
-        if res in cost and not shortfall(cost, have)
+        if res in cost and not shortfall(cost, have) and name not in once
     ]
     return max(fits)[1] if fits else None
 
 
-Candidate = tuple[str, float, str, dict]  # key, cooldown, template, fields
+Candidate = tuple[str, float, str, dict]  # key, cooldown (0 bypasses it), template, fields
 
 
 def label(cls: str) -> str:
@@ -133,6 +139,7 @@ class Alerts:
         self._event_seq = 0
         self._fight = -math.inf  # game time of the last attack event or visible threat
         self._dropping = False  # the previous snapshot already showed the drop
+        self._idle_n = 0  # workers named in the last idle alert
 
     def evaluate(self, history: Sequence[dict]) -> list[Alert]:
         now = history[-1]["time"]
@@ -182,7 +189,17 @@ class Alerts:
         if len(history) >= 2 and all(
             s.get("idle", {}).get("workers", 0) >= c.idle_min for s in (history[-2], history[-1])
         ):
-            yield "idle", c.idle_cooldown, "idle", {"n": snap["idle"]["workers"]}
+            n = snap["idle"]["workers"]
+            # The same nag every minute is noise: speak up at once only when it got worse.
+            if n - self._idle_n >= IDLE_WORSEN_STEP or now - self._last.get("idle", -math.inf) >= (
+                c.idle_cooldown
+            ):
+                self._idle_n = n
+                yield "idle", 0, "idle", {"n": n}
+        else:
+            # Resolved: a recurrence is news again, not a repeat of the old nag.
+            self._idle_n = 0
+            self._last.pop("idle", None)
 
         floating = []
         for name, amount in res.items():

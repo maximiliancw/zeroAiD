@@ -67,9 +67,9 @@ class AlertConfig(BaseModel):
     army_max_dist: float = 60
     army_cooldown: float = 60
     housing_margin: int = 2
-    housing_cooldown: float = 45
+    housing_cooldown: float = 120
     idle_min: int = 3
-    idle_cooldown: float = 60
+    idle_cooldown: float = 180
     float_threshold: int = 1000
     float_seconds: float = 30
     float_cooldown: float = 300
@@ -87,6 +87,9 @@ class Config(BaseModel):
     tip_interval: float = 180
     civ_brief: bool = True  # speak the civilization's bonuses once at match start
     llm_timeout: float = 15
+    # Every non-streamed request (tips, the civ brief, `zeroaid check`): the whole answer
+    # arrives at once, after the model has finished thinking at high effort.
+    tip_timeout: float = 40
     audio_timeout: float = 10
     game_dir: Path | None = None
     alerts: AlertConfig = AlertConfig()

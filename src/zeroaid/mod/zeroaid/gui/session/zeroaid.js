@@ -5,7 +5,7 @@
  */
 var g_ZeroAiD = {
 	"version": 1, // advice.json and talk.json
-	"stateVersion": 2,
+	"stateVersion": 3,
 	"dir": "moddata/zeroaid/",
 	"interval": 2000,
 	"threatRadius": 150,
@@ -21,7 +21,7 @@ var g_ZeroAiD = {
 	"last": null,
 	"failed": false,
 	"optionsKey": "",
-	"options": { "build": [], "train": [] },
+	"options": { "build": [], "train": [], "oneOff": [] },
 	"dropped": { "fogged": 0, "hidden": 0 },
 	"debug": Engine.ConfigDB_GetValue("user", "zeroaid.debug") === "true"
 };
@@ -84,10 +84,16 @@ function zeroAiDOptions(own)
 {
 	// The raw interface call, not the session's GetTemplateData: that one translates names,
 	// and the advisor's prompt is English.
+	const oneOff = [];
 	const entry = tpl => {
 		const data = Engine.GuiInterfaceCall("GetTemplateData", { "templateName": tpl, "player": g_ViewedPlayer });
+		const name = data && data.name && data.name.generic || tpl;
+		// A hero or a wonder can be owned only once, so "you can afford it" is no reason to get it.
+		// VisibleClasses carries both and survives the civ templates that rename the wonder.
+		if ((data && data.visibleIdentityClasses || []).some(c => c == "Hero" || c == "Wonder"))
+			oneOff.push(name);
 		// ponytail: ignores technology cost modifiers, like the phase cost below.
-		return [data && data.name && data.name.generic || tpl, zeroAiDCost(data && data.cost)];
+		return [name, zeroAiDCost(data && data.cost)];
 	};
 	const unique = tpls => Object.fromEntries([...new Set(tpls)].map(entry));  // the digest sorts
 	const builders = own.filter(s => s.builder).map(s => s.id);
@@ -97,7 +103,11 @@ function zeroAiDOptions(own)
 	for (const s of own)
 		if (s.trainer)
 			train.push(...s.trainer.entities);
-	return { "build": unique(build), "train": unique(train) };
+	return {
+		"build": unique(build),
+		"train": unique(train),
+		"oneOff": [...new Set(oneOff)]
+	};
 }
 
 function zeroAiDNextPhase(own, me)

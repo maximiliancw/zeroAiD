@@ -65,7 +65,14 @@ def thinking(effort: str | None) -> dict:
 
 
 class Advisor:
-    def __init__(self, endpoint: Endpoint, timeout: float, log_path: Path, client=None) -> None:
+    def __init__(
+        self,
+        endpoint: Endpoint,
+        timeout: float,
+        log_path: Path,
+        client=None,
+        tip_timeout: float | None = None,
+    ) -> None:
         self.model = endpoint.model
         self.reasoning = endpoint.reasoning
         self.answer_extra, self.tip_extra = (
@@ -73,6 +80,11 @@ class Advisor:
             thinking(endpoint.tip_effort),
         )
         self.client = client or endpoint.client(timeout)
+        # A tip arrives in one piece after the model has finished thinking, so it needs more
+        # time than a streamed answer, whose first sentence comes within seconds.
+        self.tip_client = client or (
+            self.client if tip_timeout is None else endpoint.client(tip_timeout)
+        )
         self.log_path = log_path
         self.recent: deque[str] = deque(maxlen=8)  # ponytail: last 8 lines, summarize if longer
 
@@ -140,7 +152,7 @@ class Advisor:
 
     def _complete(self, digest: str, request: str) -> tuple[str, dict]:
         """One non-streamed request with tip effort: (visible text, token counts)."""
-        response = self.client.chat.completions.create(
+        response = self.tip_client.chat.completions.create(
             model=self.model, messages=self._messages(digest, request), extra_body=self.tip_extra
         )
         usage = getattr(response, "usage", None)

@@ -64,6 +64,41 @@ def test_idle_workers_need_two_snapshots():
     assert run(fresh(), snap(10, idle=idle), snap(12, idle=idle)) == [[], ["idle"]]
 
 
+def test_idle_realerts_at_once_only_when_it_gets_worse():
+    def idle(n):
+        return {"workers": n, "military": 0}
+
+    keys = run(
+        fresh(),
+        snap(10, idle=idle(13)),
+        snap(12, idle=idle(13)),
+        snap(20, idle=idle(13)),  # same number, cooldown still running
+        snap(30, idle=idle(30)),  # jumped: speak up at once
+        snap(220, idle=idle(30)),  # unchanged, but the cooldown has run out
+    )
+    assert keys == [[], ["idle"], [], ["idle"], ["idle"]]
+
+
+def test_idle_alert_returns_when_the_problem_comes_back():
+    def idle(n):
+        return {"workers": n, "military": 0}
+
+    keys = run(
+        fresh(),
+        snap(10, idle=idle(13)),
+        snap(12, idle=idle(13)),
+        snap(14, idle=idle(0)),  # the player put them to work
+        snap(16, idle=idle(13)),  # and they went idle again
+        snap(18, idle=idle(13)),  # two snapshots in a row, as the rule requires
+    )
+    assert keys == [[], ["idle"], [], [], ["idle"]]
+
+
+def test_cooldowns_are_long_enough_not_to_nag():
+    cfg = AlertConfig()
+    assert cfg.idle_cooldown == 180 and cfg.housing_cooldown == 120
+
+
 def test_floating_resource_needs_duration():
     rich = {"food": 100, "wood": 1500, "stone": 100, "metal": 100}
     poor = rich | {"wood": 900}
@@ -119,6 +154,18 @@ def test_spend_option_picks_priciest_affordable_user_of_resource():
     s["res"] = rich | {"stone": 1200}
     assert spend_option(s, "wood") == "Fortress"
     assert spend_option(s, "metal") is None
+
+
+def test_spend_option_skips_one_off_options():
+    opts = {
+        "build": {"Germania Triumphant": {"wood": 2000}},
+        "train": {"Pericles": {"wood": 300}, "Archer": {"wood": 100}},
+        "oneOff": ["Germania Triumphant", "Pericles"],
+    }
+    s = snap(0, v=3, res={"food": 0, "wood": 5000, "stone": 0, "metal": 0}, options=opts)
+    assert spend_option(s, "wood") == "Archer"
+    only_once = opts | {"train": {"Pericles": {"wood": 300}}}
+    assert spend_option(snap(0, v=3, res=s["res"], options=only_once), "wood") is None
 
 
 def test_float_alert_names_option_or_falls_back():

@@ -17,11 +17,13 @@ class Immediate:
 class FakeAdvisor:
     def __init__(self, fail=False):
         self.fail, self.tips, self.recent = fail, 0, []
+        self.reports = []
 
     def tip(self, report, game_time):
         if self.fail:
             raise RuntimeError("down")
         self.tips += 1
+        self.reports.append(report)
         return "Build a barracks."
 
     def brief(self, civ, bonuses, game_time):
@@ -89,6 +91,25 @@ def test_failing_advisor_says_unavailable_once_and_alerts_continue(tmp_path):
     kinds = chat(r)
     assert kinds.count(("answer", UNAVAILABLE)) == 1
     assert kinds[-1][0] == "alert"
+
+
+def test_a_failed_tip_is_silent_but_a_failed_question_is_not(tmp_path):
+    r = runner(tmp_path, FakeAdvisor(fail=True))
+    feed(r, snap(0))
+    feed(r, snap(180))  # the tip slot comes due and the call fails
+    assert not (r.bridge.folder / "advice.json").exists()
+    r.ask("What now?")
+    assert chat(r) == [("answer", UNAVAILABLE)]
+
+
+def test_tip_prompt_sees_more_than_the_last_few_alerts(tmp_path):
+    advisor = FakeAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(0))  # a new match clears the memory
+    r.recent.extend(f"alert number {i}" for i in range(12))
+    assert len(r.recent) == 12
+    feed(r, snap(180))
+    assert "alert number 0" in advisor.reports[0]
 
 
 def test_tips_follow_interval_and_signature(tmp_path):

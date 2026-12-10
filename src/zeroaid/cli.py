@@ -15,7 +15,7 @@ from pathlib import Path
 from openai import APIConnectionError, APITimeoutError
 from pydantic import ValidationError
 
-from zeroaid import digest, service
+from zeroaid import digest, review, service
 from zeroaid.advisor import Advisor
 from zeroaid.alerts import Alerts
 from zeroaid.bridge import Bridge
@@ -72,10 +72,17 @@ TIP_AFTER_ALERT = 30.0  # game seconds of quiet after an alert before a tip is w
 class Runner:
     """Glue: snapshots in, alerts and LLM advice out to chat and speech."""
 
-    def __init__(self, cfg: Config, advisor=None, bridge: Bridge | None = None) -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        advisor=None,
+        bridge: Bridge | None = None,
+        reviews_dir: Path | None = None,
+    ) -> None:
         self.cfg = cfg
         self.bridge = bridge or Bridge(cfg.exchange_dir())
         log_path = config_path().parent / "advisor.jsonl"
+        self.review = review.Review(reviews_dir or config_path().parent / "reviews")
         self.advisor = advisor or Advisor(
             cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout
         )
@@ -101,6 +108,7 @@ class Runner:
         log.info("%s: %s", kind, text)
 
     def on_snapshot(self, snap: dict) -> None:
+        self.review.add(snap)
         if snap.get("match") != self.match:
             self.match = snap.get("match")
             self.alerts = Alerts(self.cfg.alerts)
@@ -210,6 +218,8 @@ class Runner:
                             self._last_error = time.monotonic()
                 if (state := self.bridge.status()) != status:
                     status = state
+                    if state == "stale":
+                        self.review.finish()  # the match ended: the chat is gone, the file stays
                     print(STATUS[state], flush=True)
                 alive = max(started, self.bridge.last_write)
                 if idle_exit is not None and now - alive > idle_exit:
@@ -220,12 +230,12 @@ class Runner:
             time.sleep(0.05)
 
 
-def run(cfg: Config, exit_when_idle: bool = False) -> int:
+def run(cfg: Config, exit_when_idle: bool = False, reviews_dir: Path | None = None) -> int:
     lock = service.acquire_lock()
     if lock is None:
         print("zeroaid is already running (see: zeroaid status).", flush=True)
         return 1
-    runner = Runner(cfg)
+    runner = Runner(cfg, reviews_dir=reviews_dir)
     if cfg.voice:
         assert cfg.stt and cfg.tts  # guaranteed by Config validation
         runner.speech = SpeechQueue()
@@ -233,7 +243,10 @@ def run(cfg: Config, exit_when_idle: bool = False) -> int:
         runner.voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, runner.speech, ask)
         runner.voice.start()
         print("In a match, hold the talk key (right of L; Ä on German keyboards).", flush=True)
-    runner.loop(service.IDLE_EXIT if exit_when_idle else None)
+    try:
+        runner.loop(service.IDLE_EXIT if exit_when_idle else None)
+    finally:
+        runner.review.finish()  # a match still running when the advisor exits keeps its review
     runner.pool.shutdown(wait=True)  # lets a running answer finish
     return 0
 
@@ -355,6 +368,19 @@ def status() -> int:
     return 0
 
 
+def show_review(folder: Path) -> int:
+    file = review.last(folder)
+    if file is None:
+        print("No finished match yet: a review is written when a match ends.")
+        return 0
+    try:
+        print(file.read_text(encoding="utf-8"), end="")
+    except OSError as e:
+        print(f"Could not read {file}: {e}")
+        return 1
+    return 0
+
+
 def _game_folder(path: Path) -> Path:
     return (load(path).game_dir if path.exists() else None) or game_dir()
 
@@ -376,6 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("install", help="install the mod, enable it and start the advisor with matches")
     sub.add_parser("uninstall", help="remove the service, the mod and its game config entry")
     sub.add_parser("status", help="show whether the advisor runs, and its last log lines")
+    sub.add_parser("review", help="print the review of the last finished match")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     path = args.config or config_path()
@@ -392,11 +419,15 @@ def main(argv: list[str] | None = None) -> int:
             return uninstall(path)
         if args.command == "status":
             return status()
+        if args.command == "review":
+            return show_review(path.parent / "reviews")
         if not path.exists():
             print(f"No config file at {path}. See the README for an example.")
             return 2
         cfg = load(path)
-        return check(cfg) if args.command == "check" else run(cfg, args.exit_when_idle)
+        if args.command == "check":
+            return check(cfg)
+        return run(cfg, args.exit_when_idle, path.parent / "reviews")
     except KeyboardInterrupt:
         return 0
     except ValidationError as e:

@@ -58,7 +58,7 @@ def test_loop_returns_when_idle(tmp_path):
     from zeroaid.config import load
 
     cfg = load(write_config(tmp_path))
-    r = Runner(cfg, advisor=object(), bridge=Bridge(tmp_path / "x"))
+    r = Runner(cfg, advisor=object(), bridge=Bridge(tmp_path / "x"), reviews_dir=tmp_path / "r")
     start = time.monotonic()
     r.loop(idle_exit=0.3)
     assert time.monotonic() - start < 2
@@ -76,7 +76,9 @@ def test_a_bad_snapshot_does_not_end_the_loop(tmp_path):
     cfg = load(write_config(tmp_path))
     bridge = Bridge(tmp_path / "x")
     (tmp_path / "x/state.json").write_text('{"v": 3, "seq": 1, "match": 1}')  # no "time"
-    r = Runner(cfg, advisor=SimpleNamespace(recent=deque()), bridge=bridge)
+    r = Runner(
+        cfg, advisor=SimpleNamespace(recent=deque()), bridge=bridge, reviews_dir=tmp_path / "r"
+    )
     start = time.monotonic()
     r.loop(idle_exit=0.3)
     assert time.monotonic() - start < 2
@@ -128,3 +130,37 @@ def test_uninstall_works_with_a_broken_config(tmp_path, monkeypatch):
     monkeypatch.setattr("zeroaid.cli.game_dir", lambda: tmp_path / "game")
     monkeypatch.setattr("zeroaid.cli.game_config_file", lambda: tmp_path / "user.cfg")
     assert main(["--config", str(cfg), "uninstall"]) == 0
+
+
+def test_review_command_prints_the_last_review(tmp_path, monkeypatch, capsys):
+    from zeroaid import cli
+
+    monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "config.toml")
+    assert main(["review"]) == 0
+    assert "No finished match yet" in capsys.readouterr().out
+    (tmp_path / "reviews").mkdir()
+    (tmp_path / "reviews/1.md").write_text("# Match 1 — 20:00\n")
+    assert main(["review"]) == 0
+    assert capsys.readouterr().out == "# Match 1 — 20:00\n"
+    assert main(["--config", str(tmp_path / "config.toml"), "review"]) == 0  # --config is honoured
+    assert capsys.readouterr().out == "# Match 1 — 20:00\n"
+
+
+def test_run_writes_the_review_when_interrupted(tmp_path, monkeypatch):
+    from snapshots import snap
+
+    from zeroaid import cli
+    from zeroaid.review import Review
+
+    class Interrupted:
+        def __init__(self, cfg, reviews_dir=None):
+            self.review = Review(reviews_dir)
+
+        def loop(self, idle_exit=None):
+            self.review.add(snap(0))
+            raise KeyboardInterrupt  # Ctrl-C during a match
+
+    monkeypatch.setattr(cli, "Runner", Interrupted)
+    monkeypatch.setattr(service, "LOCK_PORT", 47899)
+    assert main(["--config", str(write_config(tmp_path)), "run"]) == 0
+    assert (tmp_path / "reviews/1.md").is_file()

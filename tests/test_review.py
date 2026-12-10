@@ -1,0 +1,131 @@
+import json
+
+from snapshots import snap
+
+from zeroaid.review import Review, last, render, workers
+
+
+def samples(folder, match=1):
+    """The readable samples; a torn line left by a crash is skipped, as the review does."""
+    out = []
+    for line in (folder / f"{match}.jsonl").read_text().splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def test_workers_counts_gatherers_only():
+    # Every ship is keyed "Ship", so fishing boats cannot be told from warships: left out.
+    units = {"FemaleCitizen": 6, "Infantry": 4, "Champion": 3, "Animal": 5, "Trader": 2}
+    assert workers(snap(0, own={"units": units, "buildings": {}})) == 12
+
+
+def test_review_samples_every_thirty_game_seconds(tmp_path):
+    r = Review(tmp_path)
+    for t in (0, 10, 29, 30, 60, 61):
+        r.add(snap(t, pop=t // 10))
+    assert [s["time"] for s in samples(tmp_path)] == [0, 30, 60]
+    assert [s["pop"] for s in samples(tmp_path)] == [0, 3, 6]
+
+
+def test_review_names_a_cap_that_never_reached_petra(tmp_path):
+    r = Review(tmp_path)
+    for t in (0, 600, 1200):
+        r.add(snap(t, pop=40, popCap=60, phase="village" if t < 600 else "town"))
+    path = r.finish()
+    text = path.read_text()
+    assert path.name == "1.md" and path.parent == tmp_path
+    assert text.startswith("# Match 1 — 20:00, athen, town phase")
+    assert "Peak population 40 of a cap of 60 (max 300)" in text
+    assert "Petra's pace: 150 units before it researches town phase, 150 workers" in text
+    assert "The cap never reached Petra's 150-unit mark (60 at best)" in text
+    assert "Phases: village at 0:00, town at 10:00." in text
+
+
+def test_review_says_when_the_cap_reached_petra(tmp_path):
+    r = Review(tmp_path)
+    for t in (0, 600):
+        r.add(snap(t, pop=100, popCap=200))
+    assert "The cap reached Petra's 150-unit mark at 0:00." in r.finish().read_text()
+
+
+def test_a_new_match_writes_the_previous_review(tmp_path):
+    r = Review(tmp_path)
+    r.add(snap(0, match=1))
+    r.add(snap(600, match=1))
+    r.add(snap(5, match=2))  # the previous match ended without a stale status
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["1.jsonl", "1.md", "2.jsonl"]
+    assert r.match == 2 and [s["time"] for s in samples(tmp_path, 2)] == [5]
+
+
+def test_a_restarted_advisor_completes_the_review_of_the_same_match(tmp_path):
+    first = Review(tmp_path)
+    for t in (0, 300):
+        first.add(snap(t, pop=10, popCap=60, popMax=200))
+    first.finish()  # e.g. a pause longer than the service's idle exit
+    second = Review(tmp_path)  # the service starts again on the same match
+    for t in (300, 600, 900):  # 300 is the sample the first process already took
+        second.add(snap(t, pop=40, popCap=60, phase="town", popMax=200))
+    text = second.finish().read_text()
+    assert [s["time"] for s in samples(tmp_path)] == [0, 300, 600, 900]
+    assert "Peak population 40" in text and "max 200" in text
+    assert "Phases: village at 0:00, town at 10:00." in text
+
+
+def test_a_save_load_does_not_rewind_the_sample_grid(tmp_path):
+    r = Review(tmp_path)
+    for t in (0, 300, 600):
+        r.add(snap(t))
+    r.add(snap(300))  # loaded an earlier save: game time went backwards
+    assert [s["time"] for s in samples(tmp_path)] == [0, 300, 600]
+
+
+def test_a_match_killed_before_its_review_is_rendered_later(tmp_path):
+    killed = Review(tmp_path)
+    killed.add(snap(0, match=111))
+    killed.add(snap(600, match=111))  # no finish: the advisor was killed
+    later = Review(tmp_path)
+    later.add(snap(0, match=222))
+    assert (tmp_path / "111.md").is_file() and (tmp_path / "222.jsonl").is_file()
+
+
+def test_a_torn_last_line_does_not_eat_the_next_sample(tmp_path):
+    r = Review(tmp_path)
+    r.add(snap(0))
+    r.add(snap(300))
+    path = tmp_path / "1.jsonl"
+    path.write_text(path.read_text()[:-10])  # a crash mid-write of the second sample
+    r.add(snap(600))
+    assert [s["time"] for s in samples(tmp_path)] == [0, 600]
+    with path.open("a") as f:
+        f.write("5\n")  # valid JSON, but not a sample
+    assert r.finish() is not None
+
+
+def test_a_failed_write_does_not_raise(tmp_path):
+    (tmp_path / "reviews").write_text("not a folder")
+    r = Review(tmp_path / "reviews")
+    r.add(snap(0))  # the sample is dropped, the match goes on
+    assert r.finish() is None
+
+
+def test_last_returns_the_newest_review(tmp_path):
+    assert last(tmp_path) is None
+    (tmp_path / "1794797811899.md").write_text("old")
+    (tmp_path / "1794797811900.md").write_text("new")
+    (tmp_path / "notes.md").write_text("not a review")
+    assert last(tmp_path).name == "1794797811900.md"
+
+
+def test_render_of_a_single_sample_has_no_phase_change():
+    one = {"time": 0, "pop": 5, "popCap": 20, "workers": 3, "phase": "village"}
+    assert "Phases: village at 0:00." in render(7, [one])
+
+
+def test_render_without_a_cap_reading_claims_nothing():
+    one = {"time": 0, "pop": 5, "popCap": None, "workers": 3, "phase": "village"}
+    text = render(7, [one])
+    assert "Peak population 5 (max 300)" in text
+    assert "Petra's 150-unit mark" not in text

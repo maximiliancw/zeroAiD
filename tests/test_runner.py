@@ -77,7 +77,7 @@ def runner(tmp_path, advisor, **cfg_extra):
         {"voice": False, "game_dir": str(tmp_path), "llm": {"base_url": "x", "model": "m"}}
         | cfg_extra
     )
-    r = Runner(cfg, advisor=advisor)
+    r = Runner(cfg, advisor=advisor, reviews_dir=tmp_path / "reviews")
     r.pool = Immediate()
     return r
 
@@ -296,3 +296,35 @@ def test_no_civ_brief_when_joining_a_running_match(tmp_path):
     adv = FakeAdvisor()
     feed(runner(tmp_path, adv), snap(300, civBonuses=[{"name": "Silver Owls", "description": "x"}]))
     assert not hasattr(adv, "briefs")
+
+
+def test_loop_writes_the_review_when_the_match_goes_stale(tmp_path):
+    import math
+
+    class StaleBridge:
+        last_write = -math.inf
+
+        def __init__(self):
+            self.snaps = [snap(0), snap(600, pop=40, popCap=60)]
+            self.states = ["ok", "stale"]
+
+        def poll(self):
+            return self.snaps.pop(0) if self.snaps else None
+
+        def status(self):
+            return self.states.pop(0) if self.states else "stale"
+
+        def post(self, kind, text):
+            pass
+
+        def talk(self):
+            return None
+
+    cfg = Config.model_validate(
+        {"voice": False, "game_dir": str(tmp_path), "llm": {"base_url": "x", "model": "m"}}
+    )
+    r = Runner(cfg, advisor=FakeAdvisor(), bridge=StaleBridge(), reviews_dir=tmp_path / "reviews")
+    r.pool = Immediate()
+    r.loop(idle_exit=0.2)
+    text = (tmp_path / "reviews/1.md").read_text()
+    assert "The cap never reached Petra's 150-unit mark (60 at best)" in text

@@ -106,12 +106,14 @@ def one_off(snap: dict) -> set[str]:
     return set((snap.get("options") or {}).get("oneOff") or ())
 
 
-# The classes that fight. Citizen-soldiers count: in the village phase they are the whole army.
+# The classes that fight on land. Ships are keyed "Ship" and left out on purpose: Petra's
+# first wave is a land wave, and a harbour full of warships does not defend the civic centre.
 MILITARY_CLASSES = ("Infantry", "Cavalry", "Champion", "Siege", "Hero", "Elephant")
 
 
 def soldiers(snap: dict) -> int:
-    """How many units can meet Petra's first wave."""
+    """How many units can meet Petra's first wave. Citizen-soldiers count: in the village phase
+    they are the whole army."""
     units = snap.get("own", {}).get("units", {})
     return sum(n for cls, n in units.items() if cls in MILITARY_CLASSES)
 

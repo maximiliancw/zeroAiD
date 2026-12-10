@@ -2,6 +2,7 @@ import json
 
 from snapshots import snap
 
+from zeroaid import pace
 from zeroaid.review import Review, last, render, workers
 
 
@@ -41,7 +42,9 @@ def test_review_names_a_population_that_never_reached_petra(tmp_path):
     assert text.startswith("# Match 1 — 20:00, athen, town phase")
     assert "Peak population 40 of a cap of 60 (max 300)" in text
     assert "Petra's pace: 150 units before it researches town phase, 150 workers" in text
-    assert "first attack 31-48 units" in text, "the review keeps the wave the digest omits"
+    assert f"first attack {pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units" in text, (
+        "the review keeps the wave the digest omits"
+    )
     assert "The population never reached Petra's 150-unit mark (40 at best)" in text
     assert "Phases: village at 0:00, town at 10:00." in text
 

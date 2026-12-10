@@ -3,7 +3,8 @@ from itertools import pairwise
 
 from snapshots import economy, snap
 
-from zeroaid.alerts import Alerts, label, spend_option
+from zeroaid import pace
+from zeroaid.alerts import Alerts, label, soldiers, spend_option
 from zeroaid.config import AlertConfig
 
 
@@ -168,7 +169,8 @@ def test_floating_resource_needs_duration():
 def test_phase_ready_when_affordable_and_not_started():
     nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
-    army = {"units": {"FemaleCitizen": 6, "Infantry": 31}, "buildings": {"CivCentre": 1}}
+    army = {"units": {"FemaleCitizen": 6, "Infantry": pace.FIRST_WAVE[0]}}
+    army["buildings"] = {"CivCentre": 1}
     assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=army)) == [["phase"]]
     started = snap(10, res=rich, nextPhase=nxt, own=army, researching=["phase_town_athen"])
     assert run(fresh(), started) == [[]]
@@ -180,9 +182,10 @@ def test_the_phase_alert_waits_for_an_army():
     telling the player to spend the army's wood on a phase advance."""
     nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
-    weak = {"units": {"FemaleCitizen": 20, "Infantry": 30}, "buildings": {"CivCentre": 1}}
+    wave = pace.FIRST_WAVE[0]
+    weak = {"units": {"FemaleCitizen": 20, "Infantry": wave - 1}, "buildings": {"CivCentre": 1}}
     assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=weak)) == [[]]
-    strong = {"units": {"FemaleCitizen": 20, "Infantry": 31}, "buildings": {"CivCentre": 1}}
+    strong = {"units": {"FemaleCitizen": 20, "Infantry": wave}, "buildings": {"CivCentre": 1}}
     assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=strong)) == [["phase"]]
 
 
@@ -299,3 +302,24 @@ def test_a_lone_template_variant_still_speaks(monkeypatch):
     a = fresh()
     assert a._say("housing", {}) == "Build houses, Your Highness."
     assert a._say("housing", {}) == "Build houses, Your Highness."
+
+
+def test_soldiers_counts_the_land_army_and_nothing_else():
+    """The phase alert's gate depends on this list: a class the mod emits but this misses would
+    let the alert fire on an army that cannot fight."""
+    units = {
+        "Infantry": 1,
+        "Cavalry": 1,
+        "Champion": 1,
+        "Siege": 1,
+        "Hero": 1,
+        "Elephant": 1,
+        "FemaleCitizen": 9,
+        "Civilian": 9,
+        "Worker": 9,
+        "Trader": 9,
+        "Animal": 9,
+        "Ship": 9,  # a navy does not defend the civic centre against a land wave
+        "Other": 9,
+    }
+    assert soldiers(snap(0, own={"units": units, "buildings": {}})) == 6

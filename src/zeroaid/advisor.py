@@ -34,7 +34,7 @@ Rules:
 - An option with a cost may be recommended only if marked affordable; otherwise say which \
 resource to gather for it. Options without a cost are always fine.
 - Buildings under construction already count: do not advise building them again.
-- Petra's first wave is {WAVE} units (earlier and smaller if it rushes) and arrives whether or \
+- Petra's first wave is {WAVE} units (earlier if it rushes) and arrives whether or \
 not we have aged. Never advise holding back soldiers, a barracks or a batch of units to save \
 resources for a phase advance. Recommend the phase only once we already field {pace.FIRST_WAVE[0]} \
 or more soldiers.

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from snapshots import economy, snap
 
+from zeroaid import pace
 from zeroaid.alerts import Alerts
 from zeroaid.config import AlertConfig
 from zeroaid.digest import mmss, options, render, shortfall, signature
@@ -145,6 +146,8 @@ def test_the_first_wave_gets_its_own_line():
     """The deadline outranks the phase: a tip that trades the army for an advance loses the
     match, so the wave must not be a clause at the end of the pace line."""
     report = render([snap(0)])
-    assert "- Petra's first wave: 31-48 units, whatever our phase." in report
+    wave = f"{pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]}"
+    assert f"- Petra's first wave: {wave} units, whatever our phase." in report
+    assert "whether or not we have aged" not in report, "the prompt says it; the digest must not"
     pace_line = next(x for x in report.splitlines() if "Petra's pace" in x)
     assert "first attack" not in pace_line, "the wave is not buried in the pace line"

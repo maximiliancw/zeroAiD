@@ -29,8 +29,19 @@ def test_load_minimal_text_only_config(tmp_path):
     path.write_text('voice = false\n[llm]\nbase_url = "http://localhost:8080/v1"\nmodel = "q"\n')
     cfg = load(path)
     assert cfg.llm.model == "q"
-    assert cfg.tip_interval == 180
+    assert cfg.mode == "advisor" and cfg.tip_seconds == 180
     assert cfg.alerts.idle_min == 3
+
+
+def test_mode_sets_the_tip_pace_unless_the_config_overrides_it():
+    def cfg(**extra):
+        return Config.model_validate({"llm": LLM, "voice": False} | extra)
+
+    assert cfg(mode="coach").tip_seconds == 90
+    assert cfg(mode="teacher").tip_seconds == 180
+    assert cfg(mode="coach", tip_interval=45).tip_seconds == 45
+    with pytest.raises(ValidationError, match="mode"):
+        cfg(mode="general")
 
 
 def test_voice_requires_speech_endpoints():

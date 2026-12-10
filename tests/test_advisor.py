@@ -1,7 +1,9 @@
 import json
 from types import SimpleNamespace
 
-from zeroaid.advisor import SYSTEM, Advisor, visible
+import pytest
+
+from zeroaid.advisor import ANSWER_RULE, SYSTEM, TIP_REQUEST, Advisor, visible
 from zeroaid.config import Endpoint
 
 ENDPOINT = Endpoint(base_url="http://localhost/v1", model="m")
@@ -48,7 +50,8 @@ def test_answer_streams_sentences_across_chunks(tmp_path):
         "Then scout",
     ]
     messages = fake.calls[0]["messages"]
-    assert messages[0] == {"role": "system", "content": SYSTEM}
+    assert messages[0]["content"].startswith(SYSTEM)
+    assert ANSWER_RULE["advisor"] in messages[0]["content"]
     assert "# report" in messages[1]["content"] and "What now?" in messages[1]["content"]
     [entry] = logged(tmp_path)
     assert entry["kind"] == "answer" and entry["question"] == "What now?"
@@ -152,3 +155,20 @@ def test_brief_uses_only_the_given_bonuses_and_is_remembered(tmp_path):
     assert "Silver Owls: Workers +10% metal gather rate per phase advance." in prompt
     assert "only" in prompt.lower()
     assert "You (brief)" in adv._recent()
+
+
+def test_each_mode_gets_its_own_prompt_and_tip_request(tmp_path):
+    for mode in ("advisor", "coach", "teacher"):
+        completions = FakeCompletions(chunks=["Build houses."], content="Build houses.")
+        client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        adv = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=client, mode=mode)
+        list(adv.answer("?", "# r", 1.0))
+        assert ANSWER_RULE[mode] in completions.calls[0]["messages"][0]["content"]
+        adv.tip("# r", 2.0)
+        assert TIP_REQUEST[mode] in completions.calls[-1]["messages"][1]["content"]
+        assert logged(tmp_path)[-1]["mode"] == mode
+
+
+def test_an_unknown_mode_fails_at_construction(tmp_path):
+    with pytest.raises(ValueError, match="unknown mode"):
+        Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=object(), mode="general")

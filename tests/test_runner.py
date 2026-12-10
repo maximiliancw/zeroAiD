@@ -328,3 +328,28 @@ def test_loop_writes_the_review_when_the_match_goes_stale(tmp_path):
     r.loop(idle_exit=0.2)
     text = (tmp_path / "reviews/1.md").read_text()
     assert "The cap never reached Petra's 150-unit mark (60 at best)" in text
+
+
+def test_coach_mode_tips_twice_as_often(tmp_path):
+    adv = FakeAdvisor()
+    r = runner(tmp_path, adv, mode="coach")
+    feed(r, snap(0))
+    feed(r, snap(89, pop=15))
+    assert adv.tips == 0
+    feed(r, snap(90, pop=16))  # a changed world, and no housing alert to quiet the tip
+    assert adv.tips == 1
+
+
+def test_runner_gives_the_advisor_the_configured_mode(tmp_path):
+    cfg = Config.model_validate(
+        {
+            "voice": False,
+            "game_dir": str(tmp_path),
+            "mode": "coach",
+            "llm": {"base_url": "http://localhost:9/v1", "model": "m"},
+        }
+    )
+    r = Runner(cfg, reviews_dir=tmp_path / "reviews")
+    assert r.advisor.mode == "coach"
+    feed(r, snap(0))
+    assert r.next_tip == 90

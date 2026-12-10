@@ -61,6 +61,10 @@ class Speech(Endpoint):
         return VOICES[self.api].get(self.voice, self.voice)
 
 
+Mode = Literal["advisor", "coach", "teacher"]
+TIP_INTERVALS: dict[str, float] = {"advisor": 180.0, "coach": 90.0, "teacher": 180.0}
+
+
 class AlertConfig(BaseModel):
     attack_cooldown: float = 30
     army_min_units: int = 5
@@ -85,7 +89,8 @@ class Config(BaseModel):
     stt: Endpoint | None = None
     tts: Speech | None = None
     voice: bool = True
-    tip_interval: float = 180
+    mode: Mode = "advisor"
+    tip_interval: float | None = None  # overrides the mode's interval
     civ_brief: bool = True  # speak the civilization's bonuses once at match start
     llm_timeout: float = 15
     # Every non-streamed request (tips, the civ brief, `zeroaid check`): the whole answer
@@ -103,6 +108,11 @@ class Config(BaseModel):
 
     def exchange_dir(self) -> Path:
         return exchange_dir(self.game_dir or game_dir())
+
+    @property
+    def tip_seconds(self) -> float:
+        """Game seconds between proactive tips: the mode's pace unless the config overrides it."""
+        return self.tip_interval if self.tip_interval is not None else TIP_INTERVALS[self.mode]
 
     def user_cfg(self) -> Path:
         # Only macOS keeps the config inside the game's user-data folder.

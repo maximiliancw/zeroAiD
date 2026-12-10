@@ -69,8 +69,11 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
 
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 
-Other keys: `tip_interval` in game seconds (default 180), `game_dir` if 0 A.D. keeps its user
-data elsewhere, and `[alerts]` thresholds (see `src/zeroaid/config.py`). Each endpoint can name its key variable with `api_key_env`, or on macOS a keychain entry with `api_key_keychain` (created with `security add-generic-password -s <name> -w`).
+Other keys: `mode` (`"advisor"` default, `"coach"` or `"teacher"`), `tip_interval` in game
+seconds (default: the mode's pace, 180 for advisor and teacher, 90 for coach), `game_dir` if
+0 A.D. keeps its user data elsewhere, and `[alerts]` thresholds (see `src/zeroaid/config.py`).
+Each endpoint can name its key variable with `api_key_env`, or on macOS a keychain entry with
+`api_key_keychain` (created with `security add-generic-password -s <name> -w`).
 
 Models with about 8B parameters or fewer suit 16 GB machines.
 

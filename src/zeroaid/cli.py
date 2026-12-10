@@ -84,7 +84,7 @@ class Runner:
         log_path = config_path().parent / "advisor.jsonl"
         self.review = review.Review(reviews_dir or config_path().parent / "reviews")
         self.advisor = advisor or Advisor(
-            cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout
+            cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout, mode=cfg.mode
         )
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.speech: SpeechQueue | None = None
@@ -114,7 +114,7 @@ class Runner:
             self.alerts = Alerts(self.cfg.alerts)
             self.recent.clear()
             self.advisor.recent.clear()
-            self.next_tip = snap["time"] + self.cfg.tip_interval
+            self.next_tip = snap["time"] + self.cfg.tip_seconds
             self.last_alert_time = -math.inf
             self.tip_sig = None
             if self.speech:
@@ -130,7 +130,7 @@ class Runner:
         if snap["time"] >= self.next_tip:
             if snap["time"] - self.last_alert_time < TIP_AFTER_ALERT:
                 return  # an alert just spoke: a tip now would only repeat it
-            self.next_tip = snap["time"] + self.cfg.tip_interval
+            self.next_tip = snap["time"] + self.cfg.tip_seconds
             if (sig := digest.signature(snap)) != self.tip_sig:
                 self.tip_sig = sig
                 report = digest.render(self.bridge.history, list(self.recent))

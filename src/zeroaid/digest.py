@@ -83,7 +83,7 @@ def _pace(s: dict) -> list[str]:
         # Its own line, because the deadline outranks the phase: a tip that trades the army for
         # an advance loses the match, and the model has to see the wave as a deadline.
         f"- Petra's first wave: {pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units, whatever our"
-        " phase. It arrives whether or not we have aged.",
+        " phase.",
     ]
     pop, cap = s.get("pop", 0), s.get("popCap") or 0
     if pop < town:

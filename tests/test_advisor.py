@@ -201,8 +201,13 @@ def test_the_prompt_lets_a_tip_name_a_shortcut_without_inventing_one():
 def test_the_prompt_forbids_trading_the_army_for_a_phase_advance():
     """The advisor told the player to stop training soldiers to save wood for the town phase,
     against an AI that rushes at 16:30. That advice lost the match."""
+    from zeroaid import pace
     from zeroaid.advisor import SYSTEM
 
     assert "Never advise holding back soldiers" in SYSTEM
-    assert "31-48 units" in SYSTEM
     assert "whether or not we have aged" in SYSTEM
+    # The threshold is what makes the rule usable: without it the model reads "meet the wave"
+    # as the upper bound and never recommends the phase again.
+    assert f"field {pace.FIRST_WAVE[0]} or more soldiers" in SYSTEM
+    # The wave comes from the AI's own numbers, so the prompt and the digest cannot disagree.
+    assert f"{pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units" in SYSTEM

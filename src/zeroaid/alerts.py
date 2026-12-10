@@ -106,6 +106,16 @@ def one_off(snap: dict) -> set[str]:
     return set((snap.get("options") or {}).get("oneOff") or ())
 
 
+# The classes that fight. Citizen-soldiers count: in the village phase they are the whole army.
+MILITARY_CLASSES = ("Infantry", "Cavalry", "Champion", "Siege", "Hero", "Elephant")
+
+
+def soldiers(snap: dict) -> int:
+    """How many units can meet Petra's first wave."""
+    units = snap.get("own", {}).get("units", {})
+    return sum(n for cls, n in units.items() if cls in MILITARY_CLASSES)
+
+
 def spend_option(snap: dict, res: str) -> str | None:
     """The priciest affordable option that spends res, for a concrete resource alert."""
     have, once = snap.get("res", {}), one_off(snap)
@@ -243,6 +253,10 @@ class Alerts:
             nxt
             and not any(r.startswith("phase_") for r in snap.get("researching", []))
             and not shortfall(nxt["cost"], res)
+            # The advance is only news when the army can already meet the wave it invites:
+            # this alert speaks first and silences the advisor for 30 s, so it must not be the
+            # one telling the player to spend the army's wood on a phase.
+            and soldiers(snap) >= pace.FIRST_WAVE[0]
         ):
             yield "phase", c.phase_cooldown, "phase", {"phase": nxt["name"]}
 

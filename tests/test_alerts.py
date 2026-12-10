@@ -168,10 +168,22 @@ def test_floating_resource_needs_duration():
 def test_phase_ready_when_affordable_and_not_started():
     nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
-    assert run(fresh(), snap(10, res=rich, nextPhase=nxt)) == [["phase"]]
-    started = snap(10, res=rich, nextPhase=nxt, researching=["phase_town_athen"])
+    army = {"units": {"FemaleCitizen": 6, "Infantry": 31}, "buildings": {"CivCentre": 1}}
+    assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=army)) == [["phase"]]
+    started = snap(10, res=rich, nextPhase=nxt, own=army, researching=["phase_town_athen"])
     assert run(fresh(), started) == [[]]
-    assert run(fresh(), snap(10, res=rich | {"wood": 100}, nextPhase=nxt)) == [[]]
+    assert run(fresh(), snap(10, res=rich | {"wood": 100}, nextPhase=nxt, own=army)) == [[]]
+
+
+def test_the_phase_alert_waits_for_an_army():
+    """This alert speaks first and silences the advisor for 30 s, so it must not be the one
+    telling the player to spend the army's wood on a phase advance."""
+    nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
+    rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
+    weak = {"units": {"FemaleCitizen": 20, "Infantry": 30}, "buildings": {"CivCentre": 1}}
+    assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=weak)) == [[]]
+    strong = {"units": {"FemaleCitizen": 20, "Infantry": 31}, "buildings": {"CivCentre": 1}}
+    assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=strong)) == [["phase"]]
 
 
 def test_consecutive_alerts_vary_wording():

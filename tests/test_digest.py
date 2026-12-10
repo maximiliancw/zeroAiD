@@ -121,3 +121,21 @@ def test_recorded_v2_snapshot_shows_costs():
     fixture = Path(__file__).parent / "fixtures/skirmish_v2.jsonl"
     report = render([json.loads(fixture.read_text())])
     assert "affordable" in report or "need " in report
+
+
+def test_render_names_the_shortcuts_and_the_town_bell():
+    """A tip about idle units or a pile left after a fight must be able to name the key that
+    fixes it, and must not invent one: the report carries the keys the config resolved."""
+    keys = {"backtowork": "Y", "idleworker": "."}
+    report = render([snap(0)], keys=keys)
+    assert "## Shortcuts" in report
+    assert "- Y: send the selected units back to their last task" in report
+    assert "- .: select the next idle worker" in report
+    assert "Town bell" in report and "gold one garrisons" in report
+    assert "- H:" not in report, "only the keys passed in are named"
+
+
+def test_render_without_keys_still_offers_the_bell():
+    report = render([snap(0)])
+    assert "Town bell" in report
+    assert "- Y:" not in report

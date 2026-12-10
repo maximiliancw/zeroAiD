@@ -13,6 +13,7 @@ from zeroaid.alerts import (
     options,
     shortfall,
 )
+from zeroaid.config import BELL, SHORTCUTS
 
 TREND_WINDOW = 180.0  # game seconds
 
@@ -74,7 +75,11 @@ def _pace(s: dict) -> list[str]:
     return lines
 
 
-def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
+def render(
+    history: Sequence[dict],
+    recent_alerts: Sequence[str] = (),
+    keys: dict[str, str] | None = None,
+) -> str:
     s = history[-1]
     now = s["time"]
     past = next(h for h in history if now - h["time"] <= TREND_WINDOW)
@@ -111,6 +116,9 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     ]
     lines.append("## Alerts already given")
     lines += [f"- {a}" for a in recent_alerts] or ["- none"]
+    lines.append("## Shortcuts (name one only when it fixes the situation)")
+    lines += [f"- {key}: {SHORTCUTS[name]}" for name, key in (keys or {}).items()]
+    lines.append(f"- Town bell: {BELL}")
     opts = options(s)
     once = one_off(s)  # heroes and wonders: "affordable" is no reason to name them
     lines.append("## Options (use only these names)")

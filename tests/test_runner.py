@@ -365,3 +365,18 @@ def test_runner_gives_the_advisor_the_configured_mode(tmp_path):
     assert r.advisor.mode == "coach"
     feed(r, snap(0))
     assert r.next_tip == 90
+
+
+def test_the_tip_report_carries_the_resolved_shortcuts(tmp_path, monkeypatch):
+    """The keys come from the game's config, not from the model's memory: the Runner resolves
+    them once and both the tip and the answer report must carry them."""
+    import zeroaid.cli
+
+    monkeypatch.setattr(zeroaid.cli, "shortcuts", lambda path: {"backtowork": "B"})
+    adv = FakeAdvisor()
+    r = runner(tmp_path, adv)
+    feed(r, snap(0))
+    feed(r, snap(200, idle={"workers": 12, "military": 0}))
+    assert "## Shortcuts" in adv.reports[-1]
+    assert "- B: send the selected units back to their last task" in adv.reports[-1]
+    assert "Town bell" in adv.reports[-1]

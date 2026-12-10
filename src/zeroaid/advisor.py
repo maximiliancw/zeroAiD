@@ -32,7 +32,9 @@ resource to gather for it. Options without a cost are always fine.
 - Buildings under construction already count: do not advise building them again.
 - The recent conversation is what the player and you said a moment ago; trust it over the \
 report when the report lags behind.
-- Give one recommendation and its reason in one clause."""
+- Give one recommendation and its reason in one sentence; when a tip or an answer is about \
+idle units, a raid, or units left standing after a fight, name the shortcut that fixes it in \
+that same sentence, taken from the Shortcuts list. Never invent a key."""
 
 BRIEF_REQUEST = (
     "The match has just begun. Brief the player on the civilization above: name the bonuses and "

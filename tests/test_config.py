@@ -105,3 +105,47 @@ def test_speech_voice_male_female_or_provider_name():
     assert Speech(**ds).voice_id() == "stella"  # default female
     assert Speech(base_url="x", model="m", voice="male").voice_id() == "onyx"
     assert Speech(base_url="x", model="m", voice="bm_george").voice_id() == "bm_george"
+
+
+def test_shortcuts_default_to_the_games_keys_and_follow_user_cfg(tmp_path):
+    """The advisor may only name a key the player actually has: a rebind in user.cfg wins."""
+    from zeroaid.config import shortcuts
+
+    assert shortcuts(tmp_path / "missing.cfg")["backtowork"] == "Y"
+    cfg = tmp_path / "user.cfg"
+    cfg.write_text(
+        '[hotkey.session]\nbacktowork = "B"     ; rebound\nstop = "X"\n'
+        '[hotkey.selection]\nidleworker = "N"\n',
+        encoding="utf-8",
+    )
+    keys = shortcuts(cfg)
+    assert keys["backtowork"] == "B"
+    assert keys["stop"] == "X"
+    assert keys["idleworker"] == "N"
+    assert keys["idlewarrior"] == "/", "an untouched key keeps the game's default"
+
+
+def test_shortcuts_take_the_first_key_of_a_multi_binding(tmp_path):
+    """The game writes a multi-binding as `"a", "b"`: the first key is the one to name, and the
+    game's internal key names must come out as the glyphs the player sees."""
+    from zeroaid.config import shortcuts
+
+    cfg = tmp_path / "user.cfg"
+    cfg.write_text(
+        'hotkey.selection.idleworker = "Period", "NumDecimal"\n'
+        'hotkey.selection.idlewarrior = "NumDivide"\n',
+        encoding="utf-8",
+    )
+    keys = shortcuts(cfg)
+    assert keys["idleworker"] == "."
+    assert keys["idlewarrior"] == "Keypad /"
+
+
+def test_an_unbound_key_is_dropped_rather_than_left_at_its_default(tmp_path):
+    """`= ""` means the player unbound it: naming the default would name a dead key."""
+    from zeroaid.config import shortcuts
+
+    cfg = tmp_path / "user.cfg"
+    cfg.write_text('hotkey.session.backtowork = ""\n', encoding="utf-8")
+    assert "backtowork" not in shortcuts(cfg)
+    assert shortcuts(cfg)["stop"] == "H", "the other keys keep their defaults"

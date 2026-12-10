@@ -26,6 +26,7 @@ from zeroaid.config import (
     game_config_file,
     game_dir,
     load,
+    shortcuts,
 )
 from zeroaid.voice import RATE, SpeechQueue, Voice
 
@@ -81,6 +82,7 @@ class Runner:
     ) -> None:
         self.cfg = cfg
         self.bridge = bridge or Bridge(cfg.exchange_dir())
+        self.keys = shortcuts(cfg.user_cfg())  # the hotkeys a tip may name
         log_path = config_path().parent / "advisor.jsonl"
         self.review = review.Review(reviews_dir or review.folder(config_path()))
         self.advisor = advisor or Advisor(
@@ -139,7 +141,7 @@ class Runner:
             self.next_tip = snap["time"] + self.cfg.tip_seconds
             if (sig := digest.signature(snap)) != self.tip_sig:
                 self.tip_sig = sig
-                report = digest.render(self.bridge.history, list(self.recent))
+                report = digest.render(self.bridge.history, list(self.recent), self.keys)
                 self.pool.submit(self.tip, report, snap["time"])
 
     def tip(self, report: str, game_time: float) -> None:
@@ -159,7 +161,7 @@ class Runner:
         was_failing = self._failing
 
         def answer() -> bool:
-            report = digest.render(history, list(self.recent))
+            report = digest.render(history, list(self.recent), self.keys)
             spoken = False
             for sentence in self.advisor.answer(question, report, history[-1]["time"]):
                 self.say("answer", sentence)

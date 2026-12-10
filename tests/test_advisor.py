@@ -187,3 +187,12 @@ def test_each_mode_gets_its_own_prompt_and_tip_request(tmp_path):
 def test_an_unknown_mode_fails_at_construction(tmp_path):
     with pytest.raises(ValueError, match="unknown mode"):
         Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=object(), mode="general")
+
+
+def test_the_prompt_lets_a_tip_name_a_shortcut_without_inventing_one():
+    """The key must ride in the one recommendation sentence, and only from the report's list."""
+    from zeroaid.advisor import SYSTEM
+
+    assert "Never invent a key" in SYSTEM
+    assert "Shortcuts list" in SYSTEM
+    assert "one sentence" in SYSTEM and "one clause" not in SYSTEM

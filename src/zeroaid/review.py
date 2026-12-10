@@ -17,9 +17,11 @@ from zeroaid.digest import mmss
 log = logging.getLogger(__name__)
 
 SAMPLE_EVERY = 30.0  # game seconds between samples
+SAMPLE_KEYS = frozenset({"time", "pop", "popCap", "workers", "phase"})
 # The classes the mod emits for units that gather: the game's own g_WorkerTypes, plus the
-# citizen soldiers (Champion and Hero shadow them). Every ship is keyed "Ship", so fishing
-# boats cannot be told from warships and stay out of the count.
+# citizen soldiers. Two approximations: "Cavalry" comes before "Champion" and "Hero" in the
+# mod's class list, so champion cavalry counts as workers; and every ship is keyed "Ship", so
+# fishing boats cannot be told from warships and stay out of the count.
 WORKER_CLASSES = ("FemaleCitizen", "Civilian", "Worker", "Trader", "Infantry", "Cavalry")
 
 
@@ -30,25 +32,29 @@ def workers(snap: dict) -> int:
 
 def render(match, samples: Sequence[dict]) -> str:
     first, last = samples[0], samples[-1]
-    pop_max = first.get("popMax") or 300
-    town, target = pace.town_phase_pop(pop_max), pace.target_workers(pop_max)
+    pop_max = pace.pop_max(first)
+    town = pace.town_phase_pop(pop_max)
     peak = max(samples, key=lambda s: s["pop"])
     cap = f" of a cap of {peak['popCap']}" if peak["popCap"] is not None else ""
     lines = [
         f"# Match {match} — {mmss(last['time'])}, {first.get('civ', '?')}, {last['phase']} phase",
         f"- Peak population {peak['pop']}{cap} (max {pop_max});"
         f" {last['workers']} workers at the end, {max(s['workers'] for s in samples)} at best.",
-        f"- Petra's pace: {town} units before it researches town phase, {target} workers,"
-        f" first barracks at {pace.BARRACKS_POP} pop, first attack {pace.FIRST_WAVE[0]}-"
-        f"{pace.FIRST_WAVE[1]} units.",
+        f"- Petra's pace: {pace.summary(pop_max)}.",
     ]
-    caps = [s["popCap"] for s in samples if s["popCap"] is not None]
-    reached = next((s for s in samples if s["popCap"] is not None and s["popCap"] >= town), None)
-    if reached:
-        lines.append(f"- The cap reached Petra's {town}-unit mark at {mmss(reached['time'])}.")
-    elif caps:
+    reached = next((s for s in samples if s["pop"] >= town), None)
+    if samples[0]["pop"] >= town:  # a mid-match restart never saw the crossing
         lines.append(
-            f"- The cap never reached Petra's {town}-unit mark ({max(caps)} at best):"
+            f"- The population was already above Petra's {town}-unit mark at"
+            f" {mmss(samples[0]['time'])}."
+        )
+    elif reached:
+        lines.append(
+            f"- The population reached Petra's {town}-unit mark at {mmss(reached['time'])}."
+        )
+    else:
+        lines.append(
+            f"- The population never reached Petra's {town}-unit mark ({peak['pop']} at best):"
             " Petra fields an army at that mark, we could not."
         )
     phases = [
@@ -66,7 +72,7 @@ def _load(line: str) -> dict | None:
         sample = json.loads(line)
     except ValueError:
         return None
-    return sample if isinstance(sample, dict) and "time" in sample else None
+    return sample if isinstance(sample, dict) and SAMPLE_KEYS <= sample.keys() else None
 
 
 class Review:
@@ -94,7 +100,7 @@ class Review:
                     "workers": workers(snap),
                     "phase": snap.get("phase") or "village",
                     "civ": snap.get("civ", "?"),
-                    "popMax": snap.get("popMax") or 300,
+                    "popMax": pace.pop_max(snap),
                 }
             )
 
@@ -152,7 +158,12 @@ class Review:
         return path
 
 
-def last(folder: Path) -> Path | None:
+def folder(config_file: Path) -> Path:
+    """Where reviews live: beside the config file, like advisor.jsonl."""
+    return config_file.parent / "reviews"
+
+
+def last(path: Path) -> Path | None:
     """The newest review, or None before the first match ends. Match ids are ms timestamps."""
-    files = sorted(p for p in folder.glob("*.md") if p.stem.isdigit()) if folder.is_dir() else []
+    files = sorted(p for p in path.glob("*.md") if p.stem.isdigit()) if path.is_dir() else []
     return files[-1] if files else None

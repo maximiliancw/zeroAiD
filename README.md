@@ -27,9 +27,11 @@ does nothing in multiplayer.
    `Ä` on German ones). Choose another key with `hotkey.zeroaid.talk = "..."` in the game's
    `user.cfg`.
 
-`zeroaid status` shows whether the advisor runs and its last log lines; `zeroaid uninstall`
-removes the service, the mod and its entry in the game's config. After changing the advisor
-config, run `zeroaid install` again to restart it (on Windows: log out and in).
+`zeroaid status` shows whether the advisor runs and its last log lines; `zeroaid review`
+prints the review of the last finished match (written to `reviews/<match>.md` beside the
+config); `zeroaid uninstall` removes the service, the mod and its entry in the game's config.
+After changing the advisor config, run `zeroaid install` again to restart it (on Windows: log
+out and in).
 
 macOS asks for microphone access the first time you hold the talk key.
 

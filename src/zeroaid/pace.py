@@ -5,6 +5,8 @@ MEDIUM has no cheat (config.js:325-337: gather rate 1.00, build time 1.00) and p
 stays 1, since only the difficulties below MEDIUM lower it (config.js:247-257).
 """
 
+DEFAULT_POP_MAX = 300  # the game's standard setting; every snapshot carries popMax anyway
+
 # Petra's first real attack: 16 ranged + 16 melee + 6 cavalry, each category scaled by a
 # random 0.8-1.2 and rounded up (attackPlan.js:170-180, :203-209) -> 31 to 48 units.
 FIRST_WAVE = (31, 48)
@@ -22,3 +24,18 @@ def town_phase_pop(pop_max: int) -> int:
 def target_workers(pop_max: int) -> int:
     """Workers Petra aims for (config.js:286, :306)."""
     return max(1, min(120, pop_max // 3), town_phase_pop(pop_max))
+
+
+def pop_max(snap: dict) -> int:
+    """The match's population ceiling, or the game default when a snapshot omits it."""
+    return snap.get("popMax") or DEFAULT_POP_MAX
+
+
+def summary(pop_max: int) -> str:
+    """Petra's pace in one clause, for the digest and the post-match review."""
+    return (
+        f"{town_phase_pop(pop_max)} units before it researches town phase,"
+        f" {target_workers(pop_max)} workers, first barracks at {BARRACKS_POP} pop,"
+        f" first attack {FIRST_WAVE[0]}-{FIRST_WAVE[1]} units"
+        f" (an aggressive Petra ages at {AGGRESSIVE_TOWN_POP} pop and rushes instead)"
+    )

@@ -61,20 +61,16 @@ def _income(history: Sequence[dict]) -> list[str]:
 
 
 def _pace(s: dict) -> list[str]:
-    """Petra's own pace, so the advisor can say what the player's cap costs him."""
-    pop_max = s.get("popMax") or 300
-    town, workers = pace.town_phase_pop(pop_max), pace.target_workers(pop_max)
-    lines = [
-        f"- Petra's pace: {town} units before it researches town phase, {workers} workers,"
-        f" first barracks at {pace.BARRACKS_POP} pop, first attack {pace.FIRST_WAVE[0]}-"
-        f"{pace.FIRST_WAVE[1]} units"
-        f" (an aggressive Petra ages at {pace.AGGRESSIVE_TOWN_POP} pop and rushes instead)"
-    ]
-    if (cap := s.get("popCap", 0)) < town:
-        lines.append(
-            f"- Our cap is {cap}: below Petra's {town}-unit mark, so we cannot field an army"
-            " at its pace"
-        )
+    """Petra's own pace, so the advisor can say what the player's growth costs him."""
+    pop_max = pace.pop_max(s)
+    town = pace.town_phase_pop(pop_max)
+    lines = [f"- Petra's pace: {pace.summary(pop_max)}"]
+    pop, cap = s.get("pop", 0), s.get("popCap") or 0
+    if pop < town:
+        line = f"- Our population is {pop} of a cap of {cap}: Petra reaches {town} before it ages"
+        if 0 < cap < town:  # a cap below the mark is the loss; a low population is just early
+            line += ", so we cannot field an army at its pace"
+        lines.append(line)
     return lines
 
 
@@ -92,7 +88,7 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
         f"- Civilization: {s.get('civ', '?')}, phase: {s.get('phase') or 'village'}",
         f"- Resources (change over last {mmss(now - past['time'])}): {trend}",
         *_income(history),
-        f"- Population: {s.get('pop', 0)}/{s.get('popCap', 0)} (max {s.get('popMax', '?')})",
+        f"- Population: {s.get('pop', 0)}/{s.get('popCap') or 0} (max {s.get('popMax', '?')})",
         *_pace(s),
         f"- Idle: {idle.get('workers', 0)} workers, {idle.get('military', 0)} soldiers",
         f"- Units: {_counts(own.get('units', {}))}",

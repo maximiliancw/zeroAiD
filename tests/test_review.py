@@ -17,7 +17,8 @@ def samples(folder, match=1):
 
 
 def test_workers_counts_gatherers_only():
-    # Every ship is keyed "Ship", so fishing boats cannot be told from warships: left out.
+    # Ships are keyed "Ship" (fishing boats indistinguishable from warships) and champion
+    # cavalry is keyed "Cavalry": both approximations are documented in review.py.
     units = {"FemaleCitizen": 6, "Infantry": 4, "Champion": 3, "Animal": 5, "Trader": 2}
     assert workers(snap(0, own={"units": units, "buildings": {}})) == 12
 
@@ -30,7 +31,7 @@ def test_review_samples_every_thirty_game_seconds(tmp_path):
     assert [s["pop"] for s in samples(tmp_path)] == [0, 3, 6]
 
 
-def test_review_names_a_cap_that_never_reached_petra(tmp_path):
+def test_review_names_a_population_that_never_reached_petra(tmp_path):
     r = Review(tmp_path)
     for t in (0, 600, 1200):
         r.add(snap(t, pop=40, popCap=60, phase="village" if t < 600 else "town"))
@@ -40,15 +41,24 @@ def test_review_names_a_cap_that_never_reached_petra(tmp_path):
     assert text.startswith("# Match 1 — 20:00, athen, town phase")
     assert "Peak population 40 of a cap of 60 (max 300)" in text
     assert "Petra's pace: 150 units before it researches town phase, 150 workers" in text
-    assert "The cap never reached Petra's 150-unit mark (60 at best)" in text
+    assert "The population never reached Petra's 150-unit mark (40 at best)" in text
     assert "Phases: village at 0:00, town at 10:00." in text
 
 
-def test_review_says_when_the_cap_reached_petra(tmp_path):
+def test_review_says_when_the_population_reached_petra(tmp_path):
     r = Review(tmp_path)
-    for t in (0, 600):
-        r.add(snap(t, pop=100, popCap=200))
-    assert "The cap reached Petra's 150-unit mark at 0:00." in r.finish().read_text()
+    for t, pop in ((0, 100), (600, 160)):
+        r.add(snap(t, pop=pop, popCap=200))
+    assert "The population reached Petra's 150-unit mark at 10:00." in r.finish().read_text()
+
+
+def test_review_does_not_claim_a_crossing_it_never_saw(tmp_path):
+    r = Review(tmp_path)  # a mid-match restart: the first sample is already above the mark
+    for t, pop in ((600, 160), (900, 180)):
+        r.add(snap(t, pop=pop, popCap=200))
+    text = r.finish().read_text()
+    assert "was already above Petra's 150-unit mark at 10:00." in text
+    assert "reached Petra's" not in text
 
 
 def test_a_new_match_writes_the_previous_review(tmp_path):
@@ -100,7 +110,7 @@ def test_a_torn_last_line_does_not_eat_the_next_sample(tmp_path):
     r.add(snap(600))
     assert [s["time"] for s in samples(tmp_path)] == [0, 600]
     with path.open("a") as f:
-        f.write("5\n")  # valid JSON, but not a sample
+        f.write('5\n{"time": 999}\n')  # valid JSON, but not a sample
     assert r.finish() is not None
 
 
@@ -124,8 +134,9 @@ def test_render_of_a_single_sample_has_no_phase_change():
     assert "Phases: village at 0:00." in render(7, [one])
 
 
-def test_render_without_a_cap_reading_claims_nothing():
+def test_render_without_a_cap_reading_claims_nothing_about_the_cap():
     one = {"time": 0, "pop": 5, "popCap": None, "workers": 3, "phase": "village"}
     text = render(7, [one])
     assert "Peak population 5 (max 300)" in text
-    assert "Petra's 150-unit mark" not in text
+    assert "of a cap" not in text
+    assert "The population never reached Petra's 150-unit mark (5 at best)" in text

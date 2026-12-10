@@ -3,8 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from zeroaid.advisor import ANSWER_RULE, SYSTEM, TIP_REQUEST, Advisor, visible
+from zeroaid.advisor import SYSTEM, Advisor, visible
 from zeroaid.config import Endpoint
+from zeroaid.modes import MODES
 
 ENDPOINT = Endpoint(base_url="http://localhost/v1", model="m")
 
@@ -51,7 +52,7 @@ def test_answer_streams_sentences_across_chunks(tmp_path):
     ]
     messages = fake.calls[0]["messages"]
     assert messages[0]["content"].startswith(SYSTEM)
-    assert ANSWER_RULE["advisor"] in messages[0]["content"]
+    assert MODES["advisor"].answer_rule in messages[0]["content"]
     assert "# report" in messages[1]["content"] and "What now?" in messages[1]["content"]
     [entry] = logged(tmp_path)
     assert entry["kind"] == "answer" and entry["question"] == "What now?"
@@ -163,9 +164,9 @@ def test_each_mode_gets_its_own_prompt_and_tip_request(tmp_path):
         client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
         adv = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=client, mode=mode)
         list(adv.answer("?", "# r", 1.0))
-        assert ANSWER_RULE[mode] in completions.calls[0]["messages"][0]["content"]
+        assert MODES[mode].answer_rule in completions.calls[0]["messages"][0]["content"]
         adv.tip("# r", 2.0)
-        assert TIP_REQUEST[mode] in completions.calls[-1]["messages"][1]["content"]
+        assert MODES[mode].tip_request in completions.calls[-1]["messages"][1]["content"]
         assert logged(tmp_path)[-1]["mode"] == mode
 
 

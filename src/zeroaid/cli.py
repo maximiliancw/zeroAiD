@@ -82,7 +82,7 @@ class Runner:
         self.cfg = cfg
         self.bridge = bridge or Bridge(cfg.exchange_dir())
         log_path = config_path().parent / "advisor.jsonl"
-        self.review = review.Review(reviews_dir or config_path().parent / "reviews")
+        self.review = review.Review(reviews_dir or review.folder(config_path()))
         self.advisor = advisor or Advisor(
             cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout, mode=cfg.mode
         )
@@ -420,14 +420,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             return status()
         if args.command == "review":
-            return show_review(path.parent / "reviews")
+            return show_review(review.folder(path))
         if not path.exists():
             print(f"No config file at {path}. See the README for an example.")
             return 2
         cfg = load(path)
         if args.command == "check":
             return check(cfg)
-        return run(cfg, args.exit_when_idle, path.parent / "reviews")
+        return run(cfg, args.exit_when_idle, review.folder(path))
     except KeyboardInterrupt:
         return 0
     except ValidationError as e:

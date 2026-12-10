@@ -10,8 +10,9 @@ from pathlib import Path
 
 from openai.types.chat import ChatCompletionMessageParam
 
-from zeroaid.config import Endpoint, Mode
+from zeroaid.config import Endpoint
 from zeroaid.digest import mmss
+from zeroaid.modes import Mode, spec
 
 log = logging.getLogger(__name__)
 
@@ -33,24 +34,6 @@ resource to gather for it. Options without a cost are always fine.
 report when the report lags behind.
 - Give one recommendation and its reason in one clause."""
 
-# The closing rule and the tip request per mode: a mode changes prompt text and tip pace only.
-ANSWER_RULE = {
-    "advisor": "Answer in at most three short sentences of plain spoken English, without lists"
-    " or markdown.",
-    "coach": "Answer in at most three short sentences of plain spoken English, without lists"
-    " or markdown. Always name the next concrete step.",
-    "teacher": "Answer in at most four short sentences of plain spoken English, without lists"
-    " or markdown. Explain why it matters, not just what to do.",
-}
-
-TIP_REQUEST = {
-    "advisor": "Give one tip for the next few minutes, or reply with exactly NONE if nothing"
-    " important needs saying. Prefer NONE. Do not repeat alerts already given.",
-    "coach": "Give the next step toward the goal in one tip, or reply with exactly NONE only if"
-    " the player is already doing it. Do not repeat alerts already given.",
-    "teacher": "Give one tip for the next few minutes and say why it matters, or reply with"
-    " exactly NONE if nothing important needs saying. Do not repeat alerts already given.",
-}
 BRIEF_REQUEST = (
     "The match has just begun. Brief the player on the civilization above: name each bonus in "
     "plain words and say what it means for how to play. Use only the bonuses listed, and give "
@@ -87,10 +70,9 @@ class Advisor:
         tip_timeout: float | None = None,
         mode: Mode = "advisor",
     ) -> None:
-        if mode not in ANSWER_RULE:  # a voice switch will set this from a string match
-            raise ValueError(f"unknown mode {mode!r}")
         self.model = endpoint.model
         self.mode = mode
+        self.spec = spec(mode)  # an unknown mode fails here, before the first call
         self.reasoning = endpoint.reasoning
         self.answer_extra, self.tip_extra = (
             thinking(endpoint.answer_effort),
@@ -107,7 +89,7 @@ class Advisor:
 
     def _messages(self, digest: str, request: str) -> list[ChatCompletionMessageParam]:
         return [
-            {"role": "system", "content": f"{SYSTEM}\n{ANSWER_RULE[self.mode]}"},
+            {"role": "system", "content": f"{SYSTEM}\n{self.spec.answer_rule}"},
             {"role": "user", "content": f"{digest}\n\n{self._recent()}{request}"},
         ]
 
@@ -156,7 +138,7 @@ class Advisor:
 
     def tip(self, digest: str, game_time: float) -> str | None:
         start = time.monotonic()
-        text, usage = self._complete(digest, TIP_REQUEST[self.mode])
+        text, usage = self._complete(digest, self.spec.tip_request)
         # ponytail: a tip starting with "None" is dropped; use a structured reply if seen.
         tip = None if not text or text.upper().startswith("NONE") else text
         if tip:

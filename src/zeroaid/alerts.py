@@ -197,9 +197,10 @@ class Alerts:
             yield "housing", c.housing_cooldown, "housing", {}
 
         # The absolute version of the housing alert: the cap itself, against Petra's pace.
-        # Never in the same breath as the housing nag, which says the same thing louder.
-        town = pace.town_phase_pop(snap.get("popMax") or 300)
-        if now >= PACE_AFTER and 0 < cap < town and not house_coming and not housing:
+        # It may speak in the same tick as the relative nag: one says "build houses", the other
+        # says how far behind the pace that cap leaves us.
+        town = pace.town_phase_pop(pace.pop_max(snap))
+        if now >= PACE_AFTER and 0 < cap < town and not house_coming:
             yield "pace", c.pace_cooldown, "pace", {"cap": cap, "town": town}
 
         if len(history) >= 2 and all(

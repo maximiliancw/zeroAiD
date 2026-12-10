@@ -327,7 +327,7 @@ def test_loop_writes_the_review_when_the_match_goes_stale(tmp_path):
     r.pool = Immediate()
     r.loop(idle_exit=0.2)
     text = (tmp_path / "reviews/1.md").read_text()
-    assert "The cap never reached Petra's 150-unit mark (60 at best)" in text
+    assert "The population never reached Petra's 150-unit mark (40 at best)" in text
 
 
 def test_coach_mode_tips_twice_as_often(tmp_path):

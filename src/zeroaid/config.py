@@ -11,6 +11,8 @@ from typing import Literal
 from openai import OpenAI
 from pydantic import BaseModel, model_validator
 
+from zeroaid.modes import MODES, Mode
+
 
 class Endpoint(BaseModel):
     base_url: str
@@ -61,10 +63,6 @@ class Speech(Endpoint):
         return VOICES[self.api].get(self.voice, self.voice)
 
 
-Mode = Literal["advisor", "coach", "teacher"]
-TIP_INTERVALS: dict[str, float] = {"advisor": 180.0, "coach": 90.0, "teacher": 180.0}
-
-
 class AlertConfig(BaseModel):
     attack_cooldown: float = 30
     army_min_units: int = 5
@@ -90,7 +88,8 @@ class Config(BaseModel):
     tts: Speech | None = None
     voice: bool = True
     mode: Mode = "advisor"
-    tip_interval: float | None = None  # overrides the mode's interval
+    # Overrides the mode's pace. Kept because older configs set it; the mode is the normal knob.
+    tip_interval: float | None = None
     civ_brief: bool = True  # speak the civilization's bonuses once at match start
     llm_timeout: float = 15
     # Every non-streamed request (tips, the civ brief, `zeroaid check`): the whole answer
@@ -112,7 +111,7 @@ class Config(BaseModel):
     @property
     def tip_seconds(self) -> float:
         """Game seconds between proactive tips: the mode's pace unless the config overrides it."""
-        return self.tip_interval if self.tip_interval is not None else TIP_INTERVALS[self.mode]
+        return self.tip_interval if self.tip_interval is not None else MODES[self.mode].tip_interval
 
     def user_cfg(self) -> Path:
         # Only macOS keeps the config inside the game's user-data folder.

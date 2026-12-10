@@ -153,7 +153,7 @@ class Alerts:
 
     def _say(self, template: str, fields: dict) -> str:
         variants = [t for t in TEMPLATES[template] if t != self._said.get(template)]
-        text = self.rng.choice(variants)
+        text = self.rng.choice(variants or TEMPLATES[template])  # a lone variant must not fail
         self._said[template] = text
         return text.format(**fields)
 

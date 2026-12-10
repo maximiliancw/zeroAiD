@@ -189,7 +189,12 @@ class Runner:
             if now >= next_poll:
                 next_poll = now + 0.5
                 if snap := self.bridge.poll():
-                    self.on_snapshot(snap)
+                    try:
+                        self.on_snapshot(snap)
+                    except Exception as e:  # one bad snapshot must not end the match
+                        if time.monotonic() - self._last_error >= 60:
+                            log.warning("snapshot %s failed: %s", snap.get("seq"), e)
+                            self._last_error = time.monotonic()
                 if (state := self.bridge.status()) != status:
                     status = state
                     print(STATUS[state], flush=True)
@@ -227,6 +232,15 @@ def _probe(fn) -> tuple[bool, str]:
         return False, str(e)[:200]
 
 
+def _enabled(path: Path) -> tuple[bool, str]:
+    """Whether the game's user.cfg enables zeroaid. A wrong path shows up here."""
+    try:
+        mods = service.enabled_mods(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:  # a broken file must not crash the check
+        return False, f"{path}: {e}"
+    return "zeroaid" in mods, str(path)
+
+
 def check(cfg: Config) -> int:
     folder = cfg.game_dir or game_dir()
     llm = cfg.llm.client(cfg.llm_timeout)
@@ -237,6 +251,7 @@ def check(cfg: Config) -> int:
             (folder / "mods/zeroaid/mod.json").is_file(),
             "zeroaid install-mod",
         ),
+        ("zeroaid enabled in the game's config", *_enabled(cfg.user_cfg())),
         (
             "LLM",
             *_probe(

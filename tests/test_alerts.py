@@ -228,3 +228,12 @@ def test_income_alert_quiet_after_an_attack_event():
         if s["time"] == 330:
             s["events"] = [attack(1, 330.0)]
     assert [t for t, _ in income_alerts(snaps)] == [390.0]
+
+
+def test_a_lone_template_variant_still_speaks(monkeypatch):
+    from zeroaid import alerts as module
+
+    monkeypatch.setitem(module.TEMPLATES, "housing", ["Build houses, Your Highness."])
+    a = fresh()
+    assert a._say("housing", {}) == "Build houses, Your Highness."
+    assert a._say("housing", {}) == "Build houses, Your Highness."

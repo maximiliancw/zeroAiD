@@ -108,14 +108,21 @@ class Advisor:
             stream=True,
             extra_body=self.answer_extra,
         )
-        raw, sent, spoken = "", 0, []
+        raw, shown, spoken = "", "", []
         for chunk in stream:
             if not chunk.choices:
                 continue
             raw += chunk.choices[0].delta.content or ""
-            if self.reasoning and "</think>" not in raw:
+            # Hold while a think block is open, configured for reasoning or not: a leaked block
+            # would otherwise be spoken, and the answer after it cut short.
+            if (" thinking" in raw and "</think>" not in raw) or (
+                self.reasoning and "</think>" not in raw
+            ):
                 continue
-            pending = visible(raw)[sent:]
+            text = visible(raw)
+            if not text.startswith(shown):
+                shown = ""  # a think block swallowed the text already spoken
+            pending = text[len(shown) :]
             ends = list(SENTENCE_END.finditer(pending))
             if not ends:
                 continue
@@ -123,8 +130,8 @@ class Advisor:
             for sentence in SENTENCE_END.split(pending[:cut].strip()):
                 spoken.append(sentence)
                 yield sentence
-            sent += cut
-        if rest := visible(raw)[sent:].strip():
+            shown = text[: len(shown) + cut]
+        if rest := visible(raw)[len(shown) :].strip():
             spoken.append(rest)
             yield rest
         self.recent.extend([f"[{mmss(game_time)}] Player: {question}", f"You: {' '.join(spoken)}"])

@@ -76,6 +76,15 @@ def test_visible_drops_reasoning_without_opening_tag():
     )
 
 
+def test_a_leaked_think_block_holds_speech_without_the_reasoning_flag(tmp_path):
+    # The endpoint is not configured for reasoning, but the server leaks a block anyway. The
+    # preamble is already spoken by then; what matters is that the answer is not cut short.
+    adv, _ = advisor(
+        tmp_path, chunks=["Let me think. ", " thinking", "hmm", "</think>", "Build houses now."]
+    )
+    assert list(adv.answer("?", "# r", 1.0)) == ["Let me think.", "Build houses now."]
+
+
 def test_reasoning_endpoint_holds_speech_until_think_closes(tmp_path):
     completions = FakeCompletions(
         chunks=["Let me think. The player", " is capped. </think>", "Build houses."]

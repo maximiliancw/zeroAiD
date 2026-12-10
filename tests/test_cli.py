@@ -64,6 +64,52 @@ def test_loop_returns_when_idle(tmp_path):
     assert time.monotonic() - start < 2
 
 
+def test_a_bad_snapshot_does_not_end_the_loop(tmp_path):
+    import time
+    from collections import deque
+    from types import SimpleNamespace
+
+    from zeroaid.bridge import Bridge
+    from zeroaid.cli import Runner
+    from zeroaid.config import load
+
+    cfg = load(write_config(tmp_path))
+    bridge = Bridge(tmp_path / "x")
+    (tmp_path / "x/state.json").write_text('{"v": 3, "seq": 1, "match": 1}')  # no "time"
+    r = Runner(cfg, advisor=SimpleNamespace(recent=deque()), bridge=bridge)
+    start = time.monotonic()
+    r.loop(idle_exit=0.3)
+    assert time.monotonic() - start < 2
+
+
+def test_check_reports_the_game_config_entry(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from zeroaid.config import Config, Endpoint
+
+    reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="OK"))])
+    monkeypatch.setattr(
+        Endpoint,
+        "client",
+        lambda self, timeout: SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: reply))
+        ),
+    )
+    user_cfg = tmp_path / "config/user.cfg"
+    monkeypatch.setattr(Config, "user_cfg", lambda self: user_cfg)
+    (tmp_path / "mods/zeroaid").mkdir(parents=True)
+    (tmp_path / "mods/zeroaid/mod.json").write_text("{}")
+    cfg = write_config(tmp_path)
+
+    assert main(["--config", str(cfg), "check"]) == 1
+    assert "FAIL  zeroaid enabled in the game's config" in capsys.readouterr().out
+
+    user_cfg.parent.mkdir(parents=True)
+    user_cfg.write_text('mod.enabledmods = "mod public zeroaid"\n')
+    assert main(["--config", str(cfg), "check"]) == 0
+    assert "PASS  zeroaid enabled in the game's config" in capsys.readouterr().out
+
+
 def test_run_exits_when_already_running(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(service, "LOCK_PORT", 47898)
     held = service.acquire_lock()

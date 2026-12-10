@@ -19,6 +19,12 @@ IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exit
 ENABLED = re.compile(r'^(mod\.enabledmods\s*=\s*")([^"]*)(")', re.MULTILINE)
 
 
+def enabled_mods(cfg_text: str) -> list[str]:
+    """The mods the game's user.cfg enables; empty when the line is missing."""
+    match = ENABLED.search(cfg_text)
+    return match.group(2).split() if match else []
+
+
 def enable_mod(cfg_text: str, on: bool = True) -> str:
     """Return user.cfg text with zeroaid added to (on) or removed from mod.enabledmods."""
     match = ENABLED.search(cfg_text)

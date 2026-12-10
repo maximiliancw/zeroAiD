@@ -8,10 +8,12 @@ var g_ZeroAiD = {
 	"stateVersion": 3,
 	"dir": "moddata/zeroaid/",
 	"interval": 2000,
+	"adviceInterval": 200,
 	"threatRadius": 150,
 	"match": Date.now(),
 	"seq": 0,
 	"lastWrite": 0,
+	"lastAdvice": 0,
 	"events": [],
 	"eventSeq": 0,
 	"adviceSession": null,
@@ -129,9 +131,63 @@ function zeroAiDNextPhase(own, me)
 	return null;
 }
 
+// Structures bucketed by a threatRadius-sized grid, so a threat scan costs O(enemies + buildings)
+// instead of O(enemies × buildings). A cell is as wide as the threat radius, so anything within
+// reach of a unit sits in its own cell or one of the eight around it. Cells hold indexes, so a
+// tie between two structures still resolves to the one that comes first in `structures`.
+function zeroAiDGrid(structures)
+{
+	const cells = new Map();
+	for (let i = 0; i < structures.length; ++i)
+	{
+		const b = structures[i];
+		if (!b.position)
+			continue;
+		const cx = Math.floor(b.position.x / g_ZeroAiD.threatRadius);
+		const cz = Math.floor(b.position.z / g_ZeroAiD.threatRadius);
+		let row = cells.get(cx);
+		if (!row)
+			cells.set(cx, row = new Map());
+		const cell = row.get(cz);
+		if (cell)
+			cell.push(i);
+		else
+			row.set(cz, [i]);
+	}
+	return cells;
+}
+
+// The nearest structure within the threat radius, or null.
+function zeroAiDNearest(structures, cells, position)
+{
+	const cx = Math.floor(position.x / g_ZeroAiD.threatRadius);
+	const cz = Math.floor(position.z / g_ZeroAiD.threatRadius);
+	let near = -1;
+	let best = Infinity; // squared: only the minimum matters, so no square root per candidate
+	for (let dx = -1; dx <= 1; ++dx)
+		for (let dz = -1; dz <= 1; ++dz)
+			for (const i of cells.get(cx + dx)?.get(cz + dz) || [])
+			{
+				const b = structures[i];
+				const d = (position.x - b.position.x) ** 2 + (position.z - b.position.z) ** 2;
+				if (d < best || (d === best && i < near)) // the lowest index wins a tie
+				{
+					near = i;
+					best = d;
+				}
+			}
+	if (near < 0)
+		return null;
+	const b = structures[near];
+	// One hypot for the winner, so the reported distance and the radius test stay as they were.
+	const dist = Math.hypot(position.x - b.position.x, position.z - b.position.z);
+	return dist <= g_ZeroAiD.threatRadius ? { "near": b, "dist": dist } : null;
+}
+
 function zeroAiDThreats(me, structures)
 {
 	const groups = {};
+	const cells = zeroAiDGrid(structures);
 	g_ZeroAiD.dropped = { "fogged": 0, "hidden": 0 };
 	for (const ent of Engine.GuiInterfaceCall("GetNonGaiaEntities"))
 	{
@@ -144,21 +200,10 @@ function zeroAiDThreats(me, structures)
 				++g_ZeroAiD.dropped[s.visibility];
 			continue;
 		}
-		// ponytail: O(enemies × buildings) scan; add a spatial grid if buildMs grows in late game.
-		let near = null;
-		let dist = Infinity;
-		for (const b of structures)
-		{
-			const d = Math.hypot(s.position.x - b.position.x, s.position.z - b.position.z);
-			if (d < dist)
-			{
-				near = b;
-				dist = d;
-			}
-		}
-		if (!near || dist > g_ZeroAiD.threatRadius)
+		const found = zeroAiDNearest(structures, cells, s.position);
+		if (!found)
 			continue;
-		const nearClass = zeroAiDClass(near.identity.classes);
+		const nearClass = zeroAiDClass(found.near.identity.classes);
 		const key = s.player + ":" + nearClass;
 		const group = groups[key] || (groups[key] = {
 			"owner": s.player, "count": 0, "classes": {}, "near": nearClass, "dist": Infinity
@@ -166,7 +211,7 @@ function zeroAiDThreats(me, structures)
 		const cls = zeroAiDClass(s.identity.classes);
 		++group.count;
 		group.classes[cls] = (group.classes[cls] || 0) + 1;
-		group.dist = Math.min(group.dist, Math.round(dist));
+		group.dist = Math.min(group.dist, Math.round(found.dist));
 		if (g_ZeroAiD.debug)
 			(group.visibility = group.visibility || []).push(s.visibility);
 	}
@@ -275,8 +320,13 @@ function zeroAiDUpdate()
 			g_ZeroAiD.last = zeroAiDSnapshot();
 			Engine.WriteJSONFile(g_ZeroAiD.dir + "state.json", g_ZeroAiD.last);
 		}
-		// Every turn, not every snapshot: a chat line should appear as its speech starts.
-		zeroAiDReadAdvice();
+		// Not every turn: a chat line should appear as its speech starts, and five reads a second
+		// are indistinguishable from twenty while costing a file read and a JSON parse each.
+		if (now - g_ZeroAiD.lastAdvice >= g_ZeroAiD.adviceInterval)
+		{
+			g_ZeroAiD.lastAdvice = now;
+			zeroAiDReadAdvice();
+		}
 	}
 	catch (e)
 	{

@@ -1,0 +1,186 @@
+[
+ {
+  "name": "no structures",
+  "groups": []
+ },
+ {
+  "name": "one in range",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 100
+   }
+  ]
+ },
+ {
+  "name": "one out of range",
+  "groups": []
+ },
+ {
+  "name": "exactly at the radius",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 150
+   }
+  ]
+ },
+ {
+  "name": "just outside the radius",
+  "groups": []
+ },
+ {
+  "name": "negative coordinates",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 85
+   }
+  ]
+ },
+ {
+  "name": "unit on a cell boundary",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 150
+   }
+  ]
+ },
+ {
+  "name": "unit on a cell corner",
+  "groups": []
+ },
+ {
+  "name": "structure on a cell boundary",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 150
+   }
+  ]
+ },
+ {
+  "name": "structure at minus the radius",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 150
+   }
+  ]
+ },
+ {
+  "name": "tie: later structure first",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "Barracks",
+    "dist": 100
+   }
+  ]
+ },
+ {
+  "name": "tie: diagonal before axis",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "Tower",
+    "dist": 100
+   }
+  ]
+ },
+ {
+  "name": "nearest wins over first",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "Tower",
+    "dist": 20
+   }
+  ]
+ },
+ {
+  "name": "two players",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 50
+   },
+   {
+    "owner": 3,
+    "count": 1,
+    "classes": {
+     "Infantry": 1
+    },
+    "near": "House",
+    "dist": 40
+   }
+  ]
+ },
+ {
+  "name": "two classes, one player",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 2,
+    "classes": {
+     "Infantry": 1,
+     "Cavalry": 1
+    },
+    "near": "House",
+    "dist": 40
+   }
+  ]
+ },
+ {
+  "name": "fogged units are dropped",
+  "groups": []
+ }
+]

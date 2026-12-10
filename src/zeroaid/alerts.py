@@ -140,6 +140,7 @@ class Alerts:
         self._fight = -math.inf  # game time of the last attack event or visible threat
         self._dropping = False  # the previous snapshot already showed the drop
         self._idle_n = 0  # workers named in the last idle alert
+        self._idle_repeats = 0  # cooldown-path repeats of the same idle count
 
     def evaluate(self, history: Sequence[dict]) -> list[Alert]:
         now = history[-1]["time"]
@@ -190,15 +191,21 @@ class Alerts:
             s.get("idle", {}).get("workers", 0) >= c.idle_min for s in (history[-2], history[-1])
         ):
             n = snap["idle"]["workers"]
-            # The same nag every minute is noise: speak up at once only when it got worse.
-            if n - self._idle_n >= IDLE_WORSEN_STEP or now - self._last.get("idle", -math.inf) >= (
-                c.idle_cooldown
-            ):
+            # The same nag every minute is noise: speak up at once only when it got worse,
+            # and back off while the same count keeps standing there.
+            cooldown = c.idle_cooldown * 2 ** min(self._idle_repeats, 2)
+            if n - self._idle_n >= IDLE_WORSEN_STEP:
+                self._idle_repeats = 0
+                self._idle_n = n
+                yield "idle", 0, "idle", {"n": n}
+            elif now - self._last.get("idle", -math.inf) >= cooldown:
+                self._idle_repeats += 1
                 self._idle_n = n
                 yield "idle", 0, "idle", {"n": n}
         else:
             # Resolved: a recurrence is news again, not a repeat of the old nag.
             self._idle_n = 0
+            self._idle_repeats = 0
             self._last.pop("idle", None)
 
         floating = []

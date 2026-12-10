@@ -1,5 +1,7 @@
 import json
 
+from httpx2 import Request
+from openai import APITimeoutError
 from snapshots import snap
 
 from zeroaid.cli import CANNOT_ANSWER, UNAVAILABLE, Runner
@@ -35,6 +37,39 @@ class FakeAdvisor:
             raise RuntimeError("down")
         yield "Build houses."
         yield "You are capped."
+
+
+class FlakyAdvisor(FakeAdvisor):
+    """The first call times out; every later call behaves like FakeAdvisor."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def _time_out_once(self):
+        self.calls += 1
+        if self.calls == 1:
+            raise APITimeoutError(request=Request("POST", "http://llm"))
+
+    def tip(self, report, game_time):
+        self._time_out_once()
+        return super().tip(report, game_time)
+
+    def answer(self, question, report, game_time):
+        self._time_out_once()
+        yield from super().answer(question, report, game_time)
+
+
+class TimeoutAdvisor(FakeAdvisor):
+    """Every answer times out: the endpoint is unreachable, not merely flaky."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def answer(self, question, report, game_time):
+        self.calls += 1
+        raise APITimeoutError(request=Request("POST", "http://llm"))
 
 
 def runner(tmp_path, advisor, **cfg_extra):
@@ -102,6 +137,33 @@ def test_a_failed_tip_is_silent_but_a_failed_question_is_not(tmp_path):
     assert chat(r) == [("answer", UNAVAILABLE)]
 
 
+def test_a_timed_out_answer_is_retried_once(tmp_path):
+    advisor = FlakyAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert advisor.calls == 2
+    assert chat(r) == [("answer", "Build houses."), ("answer", "You are capped.")]
+
+
+def test_a_timed_out_tip_is_not_retried(tmp_path):
+    advisor = FlakyAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(0))
+    feed(r, snap(180))  # the tip slot comes due and the call times out
+    assert advisor.calls == 1
+    assert not (r.bridge.folder / "advice.json").exists()
+
+
+def test_a_question_that_always_times_out_gives_up_after_one_retry(tmp_path):
+    advisor = TimeoutAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(10))
+    r.ask("What now?")  # must return: an endless retry would recurse until RecursionError
+    assert advisor.calls == 2
+    assert chat(r) == [("answer", UNAVAILABLE)]
+
+
 def test_tip_prompt_sees_more_than_the_last_few_alerts(tmp_path):
     advisor = FakeAdvisor()
     r = runner(tmp_path, advisor)
@@ -121,6 +183,27 @@ def test_tips_follow_interval_and_signature(tmp_path):
     assert advisor.tips == 1
     feed(r, snap(540, phase="town"))
     assert advisor.tips == 2
+
+
+def test_no_tip_right_after_an_alert(tmp_path):
+    advisor = FakeAdvisor()
+    r = runner(tmp_path, advisor)
+    attack = {"seq": 1, "time": 180.0, "type": "attack", "target": "House", "attacker": 2}
+    feed(r, snap(0))
+    feed(r, snap(180, events=[attack]))  # the tip slot is due, but the alert just spoke
+    assert [kind for kind, _ in chat(r)] == ["alert"]
+    assert advisor.tips == 0
+    feed(r, snap(211))  # the quiet window has passed: the tip is offered again
+    assert advisor.tips == 1
+
+
+def test_new_match_clears_the_alert_quiet_window(tmp_path):
+    advisor = FakeAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(900, pop=19, popCap=20))  # a housing alert late in match 1
+    feed(r, snap(5, match=2))  # a new match starts at 0:05
+    feed(r, snap(185, match=2, pop=15, popCap=20))  # tip slot due, the world changed
+    assert advisor.tips == 1
 
 
 def test_new_match_resets_alerts(tmp_path):

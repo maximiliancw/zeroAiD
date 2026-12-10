@@ -94,6 +94,55 @@ def test_idle_alert_returns_when_the_problem_comes_back():
     assert keys == [[], ["idle"], [], [], ["idle"]]
 
 
+def test_idle_cooldown_escalates_while_the_problem_persists():
+    def idle(n):
+        return {"workers": n, "military": 0}
+
+    keys = run(fresh(), *(snap(t, idle=idle(13)) for t in range(0, 1201, 60)))
+    assert sum(k == ["idle"] for k in keys) <= 4  # 180 s, 360 s, 720 s, then quiet
+
+    keys = run(
+        fresh(),
+        snap(0, idle=idle(13)),
+        snap(60, idle=idle(13)),
+        snap(240, idle=idle(13)),
+        snap(600, idle=idle(13)),
+        snap(660, idle=idle(13)),  # escalated cooldown still running: quiet
+        snap(720, idle=idle(20)),  # jumped by 7: news, speak up at once
+    )
+    assert keys == [[], ["idle"], ["idle"], ["idle"], [], ["idle"]]
+
+
+def test_idle_recurrence_after_a_resolve_restarts_the_cooldown_ladder():
+    def idle(n):
+        return {"workers": n, "military": 0}
+
+    keys = run(
+        fresh(),
+        *(snap(t, idle=idle(4)) for t in range(0, 1201, 60)),  # 20 min: the ladder reaches 720 s
+        snap(1260, idle=idle(0)),  # resolved
+        snap(1320, idle=idle(4)),  # back again: the rule needs two snapshots
+        snap(1380, idle=idle(4)),  # recurrence: news, speak up at once
+        snap(1560, idle=idle(4)),  # 180 s later: still inside the first rung
+        snap(1740, idle=idle(4)),  # 360 s after the recurrence: the ladder starts over
+    )
+    assert [i for i, k in enumerate(keys) if k == ["idle"]] == [1, 7, 19, 23, 25]
+
+
+def test_idle_jump_restarts_the_cooldown_ladder():
+    def idle(n):
+        return {"workers": n, "military": 0}
+
+    keys = run(
+        fresh(),
+        *(snap(t, idle=idle(4)) for t in range(0, 1201, 60)),  # 20 min: the ladder reaches 720 s
+        snap(1260, idle=idle(10)),  # jumped by 6: news, speak up at once
+        snap(1320, idle=idle(10)),  # 60 s after the jump: quiet
+        snap(1440, idle=idle(10)),  # 180 s after the jump: the ladder starts over
+    )
+    assert [i for i, k in enumerate(keys) if k == ["idle"]] == [1, 7, 19, 21, 23]
+
+
 def test_cooldowns_are_long_enough_not_to_nag():
     cfg = AlertConfig()
     assert cfg.idle_cooldown == 180 and cfg.housing_cooldown == 120

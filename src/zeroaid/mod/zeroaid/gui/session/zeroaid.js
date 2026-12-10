@@ -241,7 +241,10 @@ function zeroAiDSnapshot()
 		else if (s.identity.classes.indexOf("Unit") != -1)
 			units[cls] = (units[cls] || 0) + 1;
 	}
-	const optionsKey = me.phase + "|" + Object.keys(buildings).sort().join(",");
+	// A technology completing unlocks units and extends trainer lists without touching the phase
+	// or the building classes, so the started research belongs in the key.
+	const researching = Object.keys(Engine.GuiInterfaceCall("GetStartedResearch") || {}).sort();
+	const optionsKey = me.phase + "|" + Object.keys(buildings).sort().join(",") + "|" + researching.join(",");
 	if (optionsKey != g_ZeroAiD.optionsKey)
 	{
 		g_ZeroAiD.optionsKey = optionsKey;
@@ -266,7 +269,7 @@ function zeroAiDSnapshot()
 		"idle": { "workers": idle(g_WorkerTypes), "military": idle(g_MilitaryTypes) },
 		"own": { "units": units, "buildings": buildings },
 		"foundations": foundations,
-		"researching": Object.keys(Engine.GuiInterfaceCall("GetStartedResearch") || {}),
+		"researching": researching,
 		"options": g_ZeroAiD.options,
 		"nextPhase": zeroAiDNextPhase(own, me),
 		"threats": zeroAiDThreats(me, structures),

@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.resources import as_file, files
 from pathlib import Path
 
+from openai import APIConnectionError, APITimeoutError
 from pydantic import ValidationError
 
 from zeroaid import digest, service
@@ -65,6 +66,7 @@ STATUS = {
 
 
 BRIEF_MAX_AGE = 60.0  # seconds of game time
+TIP_AFTER_ALERT = 30.0  # game seconds of quiet after an alert before a tip is worth asking for
 
 
 class Runner:
@@ -85,6 +87,7 @@ class Runner:
         self.alerts = Alerts(cfg.alerts)
         self.recent: deque[str] = deque(maxlen=12)  # what the tip prompt must not repeat
         self.next_tip = 0.0
+        self.last_alert_time = -math.inf
         self.tip_sig: tuple | None = None
         self._failing = False
         self._last_error = -math.inf
@@ -104,6 +107,7 @@ class Runner:
             self.recent.clear()
             self.advisor.recent.clear()
             self.next_tip = snap["time"] + self.cfg.tip_interval
+            self.last_alert_time = -math.inf
             self.tip_sig = None
             if self.speech:
                 self.speech.clear()
@@ -113,8 +117,11 @@ class Runner:
                 self.pool.submit(self.brief, snap["civ"], snap["civBonuses"], snap["time"])
         for alert in self.alerts.evaluate(self.bridge.history):
             self.recent.append(alert.text)
+            self.last_alert_time = snap["time"]
             self.say("alert", alert.text)
         if snap["time"] >= self.next_tip:
+            if snap["time"] - self.last_alert_time < TIP_AFTER_ALERT:
+                return  # an alert just spoke: a tip now would only repeat it
             self.next_tip = snap["time"] + self.cfg.tip_interval
             if (sig := digest.signature(snap)) != self.tip_sig:
                 self.tip_sig = sig
@@ -145,18 +152,24 @@ class Runner:
                 spoken = True
             return spoken
 
-        if not self._guard(answer, announce_failure=True) and was_failing:
+        if not self._guard(answer, announce_failure=True, retries=1) and was_failing:
             self.say("answer", CANNOT_ANSWER, chat=False)
 
-    def _guard(self, fn, *args, announce_failure: bool = False):
+    def _guard(self, fn, *args, announce_failure: bool = False, retries: int = 0):
         """Run an LLM call; on failure warn at most once a minute.
 
         Only a question the player asked is answered with UNAVAILABLE: a tip that fails is
         dropped silently, since nobody asked for it and the next one comes in a few minutes.
+        A timeout or connection error is retried while `retries` allows: the endpoint is fine,
+        the network hiccuped. Only `ask` spends a retry, so a tip never waits twice.
         """
         try:
             result = fn(*args)
         except Exception as e:  # an endpoint failure must leave alerts running
+            if retries > 0 and isinstance(e, (APITimeoutError, APIConnectionError)):
+                return self._guard(
+                    fn, *args, announce_failure=announce_failure, retries=retries - 1
+                )
             if time.monotonic() - self._last_error >= 60:
                 log.warning("advisor call failed: %s", e)
                 self._last_error = time.monotonic()

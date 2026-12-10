@@ -139,3 +139,12 @@ def test_render_without_keys_still_offers_the_bell():
     report = render([snap(0)])
     assert "Town bell" in report
     assert "- Y:" not in report
+
+
+def test_the_first_wave_gets_its_own_line():
+    """The deadline outranks the phase: a tip that trades the army for an advance loses the
+    match, so the wave must not be a clause at the end of the pace line."""
+    report = render([snap(0)])
+    assert "- Petra's first wave: 31-48 units, whatever our phase." in report
+    pace_line = next(x for x in report.splitlines() if "Petra's pace" in x)
+    assert "first attack" not in pace_line, "the wave is not buried in the pace line"

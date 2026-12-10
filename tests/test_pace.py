@@ -33,7 +33,8 @@ def test_pace_matches_the_petra_source():
 def test_digest_states_petra_pace_and_a_population_below_it():
     report = render([snap(60, pop=40, popCap=60)])
     assert "Petra's pace: 150 units before it researches town phase, 150 workers" in report
-    assert "first barracks at 25 pop, first attack 31-48 units" in report
+    assert "first barracks at 25 pop" in report
+    assert "Petra's first wave: 31-48 units" in report
     assert "Our population is 40 of a cap of 60: Petra reaches 150" in report
     assert "cannot field an army" in report  # a cap below the mark is the loss
     roomy = render([snap(60, pop=40, popCap=200)])

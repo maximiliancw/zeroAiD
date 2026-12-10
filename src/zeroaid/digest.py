@@ -78,7 +78,13 @@ def _pace(s: dict) -> list[str]:
     """Petra's own pace, so the advisor can say what the player's growth costs him."""
     pop_max = pace.pop_max(s)
     town = pace.town_phase_pop(pop_max)
-    lines = [f"- Petra's pace: {pace.summary(pop_max)}"]
+    lines = [
+        f"- Petra's pace: {pace.summary(pop_max, wave=False)}",
+        # Its own line, because the deadline outranks the phase: a tip that trades the army for
+        # an advance loses the match, and the model has to see the wave as a deadline.
+        f"- Petra's first wave: {pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units, whatever our"
+        " phase. It arrives whether or not we have aged.",
+    ]
     pop, cap = s.get("pop", 0), s.get("popCap") or 0
     if pop < town:
         line = f"- Our population is {pop} of a cap of {cap}: Petra reaches {town} before it ages"

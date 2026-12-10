@@ -196,3 +196,13 @@ def test_the_prompt_lets_a_tip_name_a_shortcut_without_inventing_one():
     assert "Never invent a key" in SYSTEM
     assert "Shortcuts list" in SYSTEM
     assert "one sentence" in SYSTEM and "one clause" not in SYSTEM
+
+
+def test_the_prompt_forbids_trading_the_army_for_a_phase_advance():
+    """The advisor told the player to stop training soldiers to save wood for the town phase,
+    against an AI that rushes at 16:30. That advice lost the match."""
+    from zeroaid.advisor import SYSTEM
+
+    assert "Never advise holding back soldiers" in SYSTEM
+    assert "31-48 units" in SYSTEM
+    assert "whether or not we have aged" in SYSTEM

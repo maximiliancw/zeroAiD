@@ -31,11 +31,15 @@ def pop_max(snap: dict) -> int:
     return snap.get("popMax") or DEFAULT_POP_MAX
 
 
-def summary(pop_max: int) -> str:
-    """Petra's pace in one clause, for the digest and the post-match review."""
-    return (
+def summary(pop_max: int, wave: bool = True) -> str:
+    """Petra's pace in one clause, for the digest and the post-match review.
+
+    `wave=False` leaves out the first attack, for a caller that gives it its own line.
+    """
+    text = (
         f"{town_phase_pop(pop_max)} units before it researches town phase,"
-        f" {target_workers(pop_max)} workers, first barracks at {BARRACKS_POP} pop,"
-        f" first attack {FIRST_WAVE[0]}-{FIRST_WAVE[1]} units"
-        f" (an aggressive Petra ages at {AGGRESSIVE_TOWN_POP} pop and rushes instead)"
+        f" {target_workers(pop_max)} workers, first barracks at {BARRACKS_POP} pop"
     )
+    if wave:
+        text += f", first attack {FIRST_WAVE[0]}-{FIRST_WAVE[1]} units"
+    return text + f" (an aggressive Petra ages at {AGGRESSIVE_TOWN_POP} pop and rushes instead)"

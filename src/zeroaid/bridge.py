@@ -16,6 +16,10 @@ VERSION = 1
 STATE_VERSIONS = (1, 2, 3)  # v2 adds option costs and enemy sightings, v3 one-off options
 STALE_AFTER = 10.0  # seconds without a new snapshot
 KEEP_LINES = 10
+# The game sizes its read buffer from a stat and then reads that many bytes, so a file that grows
+# or shrinks between the two is read torn: 56 of 167 writes in one recorded session. An atomic
+# rename does not help. Keep the length constant instead, padded with spaces JSON ignores.
+ADVICE_SIZE = 16 * 1024
 # Game seconds, not a snapshot count: snapshots come every 2 s of real time at any game speed.
 HISTORY_SECONDS = 2 * (INCOME_RECENT + INCOME_PRIOR)  # income windows with a margin
 # A paused game keeps sending snapshots without game time passing; cap them too.
@@ -83,7 +87,8 @@ class Bridge:
             data = {"v": VERSION, "session": self.session, "match": match, "lines": self._lines}
             tmp = self.folder / "advice.json.tmp"
             try:
-                tmp.write_text(json.dumps(data), encoding="utf-8")
+                # ensure_ascii keeps the byte length equal to the padded string length
+                tmp.write_text(json.dumps(data).ljust(ADVICE_SIZE), encoding="utf-8")
                 tmp.replace(self.folder / "advice.json")
             except OSError as e:  # e.g. Windows refuses the rename while the game reads the file
                 log.warning("could not write advice.json (retried on the next line): %s", e)

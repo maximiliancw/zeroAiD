@@ -159,3 +159,16 @@ def test_history_spans_game_time_at_slow_speed(tmp_path):
     times = [s["time"] for s in bridge.history]
     assert times[-1] - times[0] >= 180  # the income windows still fit
     assert times[-1] - times[0] <= HISTORY_SECONDS  # and old snapshots still drop out
+
+
+def test_advice_file_keeps_a_fixed_size(tmp_path):
+    """The game sizes its read buffer from a stat, so a file that changes size is read torn."""
+    bridge = Bridge(tmp_path)
+    write_state(tmp_path, 1)
+    bridge.poll()
+    sizes = []
+    for text in ("short", "x" * 4000, "short again"):
+        bridge.post("alert", text)
+        sizes.append((tmp_path / "advice.json").stat().st_size)
+    assert len(set(sizes)) == 1
+    assert advice(bridge)["lines"][-1]["text"] == "short again"

@@ -24,6 +24,8 @@ var g_ZeroAiD = {
 	"failed": false,
 	"optionsKey": "",
 	"options": { "build": [], "train": [], "oneOff": [] },
+	"civTechs": {},
+	"civTechsWarned": false,
 	"dropped": { "fogged": 0, "hidden": 0 },
 	"debug": Engine.ConfigDB_GetValue("user", "zeroaid.debug") === "true"
 };
@@ -129,6 +131,64 @@ function zeroAiDNextPhase(own, me)
 			return { "name": next, "cost": zeroAiDCost(data.cost) };
 		}
 	return null;
+}
+
+// The technologies the installed game gives this civ, read once from its own data files, so the
+// opening brief speaks the real effects instead of the civ's marketing prose. A missing Engine
+// API or a malformed file yields no techs: the brief then falls back to the bonus texts rather
+// than the snapshot failing.
+function zeroAiDCivTechs(civ)
+{
+	if (civ in g_ZeroAiD.civTechs)
+		return g_ZeroAiD.civTechs[civ];
+	const techs = [];
+	let ok = true;
+	try
+	{
+		// Requirements nest: { "civ": "cart" }, { "all": [{ "tech": ... }, { "civ": ... }] }.
+		const mentions = req => {
+			if (Array.isArray(req))
+				return req.some(mentions);
+			if (!req || typeof req != "object")
+				return false;
+			return req.civ == civ || Object.values(req).some(mentions);
+		};
+		const seen = new Set();
+		for (const file of Engine.ListDirectoryFiles("simulation/data/technologies/", "*.json", true))
+		{
+			let data;
+			try
+			{
+				data = Engine.ReadJSONFile(file);
+			}
+			catch (e)
+			{
+				warn("zeroAiD: tech " + file + ": " + e);
+				continue; // one unreadable file must not cost the rest of the tree
+			}
+			// A tech without a tooltip (e.g. a phase advance) says nothing the brief can use.
+			if (!data || !data.tooltip || !mentions(data.requirements))
+				continue;
+			const name = data.genericName || file;
+			const key = name + "|" + data.tooltip;
+			if (seen.has(key))
+				continue;
+			seen.add(key);
+			techs.push({ "name": name, "tooltip": data.tooltip });
+		}
+	}
+	catch (e)
+	{
+		ok = false;
+		if (!g_ZeroAiD.civTechsWarned)
+			warn("zeroAiD: civ techs: " + e);
+		g_ZeroAiD.civTechsWarned = true;
+	}
+	// Only a complete scan is cached: a failed one is retried on the next snapshot instead of
+	// pinning an empty list for the rest of the match.
+	if (ok)
+		g_ZeroAiD.civTechs[civ] = techs;
+	return techs;
 }
 
 // Structures bucketed by a threatRadius-sized grid, so a threat scan costs O(enemies + buildings)
@@ -260,6 +320,8 @@ function zeroAiDSnapshot()
 		"civ": me.civ,
 		// The game's own bonus texts (the session's g_CivData), for the opening civ brief.
 		"civBonuses": (g_CivData[me.civ]?.CivBonuses || []).map(b => ({ "name": b.Name, "description": b.Description })),
+		// The civ's own technologies, for the same brief: the effects, not the prose.
+		"civTechs": zeroAiDCivTechs(me.civ),
 		"phase": me.phase,
 		"res": me.resourceCounts,
 		"gathered": me.statistics?.resourcesGathered,

@@ -90,7 +90,7 @@ class Config(BaseModel):
     mode: Mode = "advisor"
     # Overrides the mode's pace. Kept because older configs set it; the mode is the normal knob.
     tip_interval: float | None = None
-    civ_brief: bool = True  # speak the civilization's bonuses once at match start
+    civ_brief: bool = True  # speak the civilization's bonuses and technologies once at match start
     llm_timeout: float = 15
     # Every non-streamed request (tips, the civ brief, `zeroaid check`): the whole answer
     # arrives at once, after the model has finished thinking at high effort.

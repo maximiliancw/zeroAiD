@@ -122,7 +122,13 @@ class Runner:
             log.info("new match: player %s, %s", snap.get("player"), snap.get("civ"))
             # A match already under way means an advisor restart: don't replay the brief.
             if self.cfg.civ_brief and snap.get("civBonuses") and snap["time"] < BRIEF_MAX_AGE:
-                self.pool.submit(self.brief, snap["civ"], snap["civBonuses"], snap["time"])
+                self.pool.submit(
+                    self.brief,
+                    snap["civ"],
+                    snap["civBonuses"],
+                    snap.get("civTechs") or [],
+                    snap["time"],
+                )
         for alert in self.alerts.evaluate(self.bridge.history):
             self.recent.append(alert.text)
             self.last_alert_time = snap["time"]
@@ -140,8 +146,8 @@ class Runner:
         if text := self._guard(self.advisor.tip, report, game_time):
             self.say("tip", text)
 
-    def brief(self, civ: str, bonuses: list[dict], game_time: float) -> None:
-        if text := self._guard(self.advisor.brief, civ, bonuses, game_time):
+    def brief(self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float) -> None:
+        if text := self._guard(self.advisor.brief, civ, bonuses, techs, game_time):
             self.say("answer", text)  # answer priority: an alert must not cut the brief off
 
     def ask(self, question: str) -> None:

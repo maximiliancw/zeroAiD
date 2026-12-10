@@ -148,14 +148,28 @@ BONUSES = [
     {"name": "Silver Owls", "description": "Workers +10% metal gather rate per phase advance."}
 ]
 
+TECHS = [{"name": "Athenian Long Walls", "tooltip": "Build Walls in own or neutral territory."}]
+
 
 def test_brief_uses_only_the_given_bonuses_and_is_remembered(tmp_path):
     adv, completions = advisor(tmp_path, content="We mine metal faster each phase, Your Highness.")
-    assert adv.brief("athen", BONUSES, 0.0) == "We mine metal faster each phase, Your Highness."
+    assert adv.brief("athen", BONUSES, TECHS, 0.0) == (
+        "We mine metal faster each phase, Your Highness."
+    )
     prompt = completions.calls[0]["messages"][1]["content"]
     assert "Silver Owls: Workers +10% metal gather rate per phase advance." in prompt
+    assert "Athenian Long Walls: Build Walls in own or neutral territory." in prompt
     assert "only" in prompt.lower()
     assert "You (brief)" in adv._recent()
+
+
+def test_brief_without_techs_still_speaks_the_bonuses(tmp_path):
+    """An older mod sends no civTechs: the brief must not turn into an empty prompt."""
+    adv, completions = advisor(tmp_path, content="We mine metal, Your Highness.")
+    adv.brief("athen", BONUSES, [], 0.0)
+    prompt = completions.calls[0]["messages"][1]["content"]
+    assert "Silver Owls" in prompt
+    assert "Technology" not in prompt
 
 
 def test_each_mode_gets_its_own_prompt_and_tip_request(tmp_path):

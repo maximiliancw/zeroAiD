@@ -28,8 +28,9 @@ class FakeAdvisor:
         self.reports.append(report)
         return "Build a barracks."
 
-    def brief(self, civ, bonuses, game_time):
+    def brief(self, civ, bonuses, techs, game_time):
         self.briefs = getattr(self, "briefs", []) + [civ]
+        self.brief_techs = getattr(self, "brief_techs", []) + [techs]
         return "Our people mine well, Your Highness."
 
     def answer(self, question, report, game_time):
@@ -278,10 +279,21 @@ def test_civ_brief_once_per_match_and_only_with_bonuses(tmp_path):
     feed(r, snap(2, match=2, civBonuses=bonuses))
     feed(r, snap(4, match=2, civBonuses=bonuses))
     assert adv.briefs == ["athen"]
+    assert adv.brief_techs == [[]], "a snapshot without civTechs briefs from the bonuses alone"
     assert ("answer", "Our people mine well, Your Highness.") in chat(r)
     off = FakeAdvisor()
     feed(runner(tmp_path, off, civ_brief=False), snap(2, match=3, civBonuses=bonuses))
     assert not hasattr(off, "briefs")
+
+
+def test_civ_brief_carries_the_civs_own_technologies(tmp_path):
+    adv = FakeAdvisor()
+    techs = [{"name": "Triple Walls", "tooltip": "City Walls +200% health."}]
+    feed(
+        runner(tmp_path, adv),
+        snap(2, civ="cart", civBonuses=[{"name": "x", "description": "y"}], civTechs=techs),
+    )
+    assert adv.brief_techs == [techs]
 
 
 def test_new_match_drops_lines_queued_in_the_old_one(tmp_path):

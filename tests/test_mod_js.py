@@ -10,6 +10,7 @@ import pytest
 MOD = Path(__file__).parent.parent / "src/zeroaid/mod/zeroaid/gui/session/zeroaid.js"
 HARNESS = Path(__file__).parent / "fixtures/mod_threats.mjs"
 OPTIONS_HARNESS = Path(__file__).parent / "fixtures/mod_options.mjs"
+CIVTECHS_HARNESS = Path(__file__).parent / "fixtures/mod_civtechs.mjs"
 GOLDEN = Path(__file__).parent / "fixtures/mod_threats.json"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -36,3 +37,35 @@ def test_options_cache_survives_an_unchanged_world_and_breaks_on_new_research():
     assert got["repeat"]["calls"] == got["first"]["calls"], "options recomputed without a change"
     assert got["afterTech"]["calls"] > got["repeat"]["calls"], "options stale after a new tech"
     assert got["afterTech"]["build"] == ["unit_infantry", "unit_archer"]
+
+
+def test_civ_techs_keep_only_this_civs_techs_and_are_read_once():
+    """The brief's tech list comes from the game's own data files: a tech whose requirements name
+    the civ at any nesting depth, deduped, with a tooltip, read once from the technologies
+    directory, recursively."""
+    out = subprocess.run(
+        ["node", str(CIVTECHS_HARNESS), str(MOD)], capture_output=True, text=True, check=True
+    ).stdout
+    got = json.loads(out)
+    assert [t["name"] for t in got["techs"]] == ["Triple Walls", "Servants", "Colonization"]
+    assert got["listArgs"] == ["simulation/data/technologies/", "*.json", True]
+    assert got["reads"] == got["readsAfterRepeat"] == got["readsAfterThird"], "re-read a cached civ"
+    assert got["repeat"] == got["techs"]
+    assert got["bonuses"] == [{"name": "Triple Walls", "description": "prose"}]
+
+
+def test_a_failed_civ_tech_scan_is_retried_not_cached():
+    """A missing Engine API must not break the snapshot, and must not pin an empty tech list for
+    the rest of the match: the next snapshot tries again."""
+    out = subprocess.run(
+        ["node", str(CIVTECHS_HARNESS), str(MOD), "broken"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    got = json.loads(out)
+    assert got["techs"] == []
+    assert got["civ"] == "cart" and got["time"] == 0, "the snapshot still went out"
+    assert got["bonuses"], "the brief falls back to the bonus texts"
+    assert [t["name"] for t in got["retried"]] == ["Triple Walls", "Servants", "Colonization"]
+    assert got["readsAfterThird"] == got["readsAfterRepeat"], "the retry was not cached"

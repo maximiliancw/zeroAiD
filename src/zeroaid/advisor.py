@@ -35,9 +35,11 @@ report when the report lags behind.
 - Give one recommendation and its reason in one clause."""
 
 BRIEF_REQUEST = (
-    "The match has just begun. Brief the player on the civilization above: name each bonus in "
-    "plain words and say what it means for how to play. Use only the bonuses listed, and give "
-    "this one brief instead of a recommendation."
+    "The match has just begun. Brief the player on the civilization above: name the bonuses and "
+    "technologies that change how this civ plays, in plain words, and say what each means for "
+    "how to play. Use only the bonuses and technologies listed, and prefer a technology's "
+    "concrete effect over a bonus's prose. Pick the ones that matter, do not list them all, and "
+    "give this one brief instead of a recommendation."
 )
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -146,10 +148,14 @@ class Advisor:
         self._log("tip", game_time, start, text=tip, none=tip is None, **usage)
         return tip
 
-    def brief(self, civ: str, bonuses: list[dict], game_time: float) -> str:
-        """Spoken opening brief on the civilization, from the game's own bonus texts."""
+    def brief(self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float) -> str:
+        """Spoken opening brief on the civilization, from the game's own bonus texts and the
+        civ's own technologies."""
         start = time.monotonic()
-        facts = "\n".join(f"- {b['name']}: {b['description']}" for b in bonuses)
+        facts = "\n".join(
+            [f"- Bonus {b.get('name')}: {b.get('description')}" for b in bonuses]
+            + [f"- Technology {t.get('name')}: {t.get('tooltip')}" for t in techs]
+        )
         text, usage = self._complete(f"# Civilization: {civ}\n{facts}", BRIEF_REQUEST)
         if text:
             self.recent.append(f"[{mmss(game_time)}] You (brief): {text}")

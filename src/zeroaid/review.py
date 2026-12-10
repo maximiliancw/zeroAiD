@@ -11,7 +11,7 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
-from zeroaid import pace
+from zeroaid import commands, pace
 from zeroaid.digest import mmss
 
 log = logging.getLogger(__name__)
@@ -30,7 +30,12 @@ def workers(snap: dict) -> int:
     return sum(n for cls, n in units.items() if cls in WORKER_CLASSES)
 
 
-def render(match, samples: Sequence[dict]) -> str:
+def render(
+    match,
+    samples: Sequence[dict],
+    stats: commands.Stats | None = None,
+    previous: Sequence[commands.Stats] = (),
+) -> str:
     first, last = samples[0], samples[-1]
     pop_max = pace.pop_max(first)
     town = pace.town_phase_pop(pop_max)
@@ -63,6 +68,9 @@ def render(match, samples: Sequence[dict]) -> str:
         if i == 0 or s["phase"] != samples[i - 1]["phase"]
     ]
     lines.append(f"- Phases: {', '.join(phases)}.")
+    if stats is not None:
+        lines.append("")
+        lines += commands.render(stats, previous)
     return "\n".join(lines) + "\n"
 
 
@@ -78,8 +86,9 @@ def _load(line: str) -> dict | None:
 class Review:
     """Sample a match every 30 game s and render its review from the samples on disk."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, game: Path | None = None) -> None:
         self.folder = folder
+        self.game = game  # where the replays live; None skips the command analysis
         self.match = None
         self._next = 0.0
 
@@ -149,8 +158,10 @@ class Review:
         if not samples:
             return None
         path = self._path("md")
+        stats = commands.stats_for(self.game, self.folder, self.match)
+        previous = commands.history(self.folder, self.match) if stats else ()
         try:
-            path.write_text(render(self.match, samples), encoding="utf-8")
+            path.write_text(render(self.match, samples, stats, previous), encoding="utf-8")
         except OSError as e:  # the samples stay on disk, so the next finish retries
             log.warning("could not write the review %s: %s", path, e)
             return None

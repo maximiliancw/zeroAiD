@@ -82,7 +82,9 @@ class Runner:
         self.cfg = cfg
         self.bridge = bridge or Bridge(cfg.exchange_dir())
         log_path = config_path().parent / "advisor.jsonl"
-        self.review = review.Review(reviews_dir or review.folder(config_path()))
+        self.review = review.Review(
+            reviews_dir or review.folder(config_path()), cfg.game_dir or game_dir()
+        )
         self.advisor = advisor or Advisor(
             cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout, mode=cfg.mode
         )

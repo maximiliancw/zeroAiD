@@ -68,6 +68,7 @@ class AlertConfig(BaseModel):
     army_cooldown: float = 60
     housing_margin: int = 2
     housing_cooldown: float = 120
+    pace_cooldown: float = 600
     idle_min: int = 3
     idle_cooldown: float = 180
     float_threshold: int = 1000

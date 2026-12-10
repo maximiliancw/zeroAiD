@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+from zeroaid import pace
 from zeroaid.config import AlertConfig
 
 TEMPLATES: dict[str, list[str]] = {
@@ -49,6 +50,11 @@ TEMPLATES: dict[str, list[str]] = {
         "Our economy slows: {total} per minute now, and {res} fell most.",
         "Income is down to {total} per minute, Your Highness. Look to our {res} gatherers.",
     ],
+    "pace": [
+        "Our houses hold {cap} souls, Your Highness. Petra grows to {town} before it ages.",
+        "We are capped at {cap}. Petra reaches {town} before its town phase. Build houses.",
+        "{cap} souls is all our houses hold, and Petra will have {town}. Raise houses now.",
+    ],
 }
 
 EVENT_FRESH = 10.0  # game seconds an event counts as news (snapshots arrive every 2 s)
@@ -56,6 +62,7 @@ RESOURCES = ("food", "wood", "stone", "metal")  # the game's vegetarianFood is p
 IDLE_WORSEN_STEP = 5  # workers; a smaller change waits for the cooldown instead of nagging
 INCOME_RECENT = 60.0  # game seconds
 INCOME_PRIOR = 120.0  # game seconds before the recent window
+PACE_AFTER = 600.0  # game seconds before a low cap is a loss rather than the opening
 
 
 def _gathered_at(history: Sequence[dict], t: float) -> dict | None:
@@ -180,12 +187,20 @@ class Alerts:
             self._fight = now
 
         pop, cap = snap.get("pop", 0), snap.get("popCap", 0)
-        if (
+        house_coming = snap.get("foundations", {}).get("House", 0)
+        housing = (
             0 < cap < snap.get("popMax", math.inf)
             and cap - pop <= c.housing_margin
-            and snap.get("foundations", {}).get("House", 0) < 2
-        ):
+            and house_coming < 2
+        )
+        if housing:
             yield "housing", c.housing_cooldown, "housing", {}
+
+        # The absolute version of the housing alert: the cap itself, against Petra's pace.
+        # Never in the same breath as the housing nag, which says the same thing louder.
+        town = pace.town_phase_pop(snap.get("popMax") or 300)
+        if now >= PACE_AFTER and 0 < cap < town and not house_coming and not housing:
+            yield "pace", c.pace_cooldown, "pace", {"cap": cap, "town": town}
 
         if len(history) >= 2 and all(
             s.get("idle", {}).get("workers", 0) >= c.idle_min for s in (history[-2], history[-1])

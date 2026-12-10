@@ -200,7 +200,7 @@ def test_no_tip_right_after_an_alert(tmp_path):
 def test_new_match_clears_the_alert_quiet_window(tmp_path):
     advisor = FakeAdvisor()
     r = runner(tmp_path, advisor)
-    feed(r, snap(900, pop=19, popCap=20))  # a housing alert late in match 1
+    feed(r, snap(900, pop=19, popCap=20, popMax=200))  # a housing alert late in match 1
     feed(r, snap(5, match=2))  # a new match starts at 0:05
     feed(r, snap(185, match=2, pop=15, popCap=20))  # tip slot due, the world changed
     assert advisor.tips == 1

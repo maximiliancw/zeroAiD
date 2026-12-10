@@ -1,0 +1,24 @@
+"""Petra's own pace, ported from the AI source: the yardstick for "am I behind?".
+
+Numbers from the Petra shipped with 0 A.D. 0.28 (simulation/ai/petra/config.js).
+MEDIUM has no cheat (config.js:325-337: gather rate 1.00, build time 1.00) and popScaling
+stays 1, since only the difficulties below MEDIUM lower it (config.js:247-257).
+"""
+
+# Petra's first real attack: 16 ranged + 16 melee + 6 cavalry, each category scaled by a
+# random 0.8-1.2 and rounded up (attackPlan.js:170-180, :203-209) -> 31 to 48 units.
+FIRST_WAVE = (31, 48)
+BARRACKS_POP = 25  # config.js:21, clamped to min(max(25*popScaling, 12), popMax/5) at :299
+AGGRESSIVE_TOWN_POP = 50  # config.js:275: an aggressive Petra ages at 50 pop, not 150
+
+
+def town_phase_pop(pop_max: int) -> int:
+    """Population at which Petra stops growing and researches town phase (config.js:35, :302)."""
+    # The source scales by sqrt(pop_max/300) below 300 pop, but the floor(pop_max/2) clamp
+    # always binds first (150*sqrt(x) >= 150x for x in (0,1)), so the factor drops out.
+    return min(max(150, 20), pop_max // 2)
+
+
+def target_workers(pop_max: int) -> int:
+    """Workers Petra aims for (config.js:286, :306)."""
+    return max(1, min(120, pop_max // 3), town_phase_pop(pop_max))

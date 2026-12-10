@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 
+from zeroaid import pace
 from zeroaid.alerts import (
     INCOME_PRIOR,
     INCOME_RECENT,
@@ -59,6 +60,24 @@ def _income(history: Sequence[dict]) -> list[str]:
     ]
 
 
+def _pace(s: dict) -> list[str]:
+    """Petra's own pace, so the advisor can say what the player's cap costs him."""
+    pop_max = s.get("popMax") or 300
+    town, workers = pace.town_phase_pop(pop_max), pace.target_workers(pop_max)
+    lines = [
+        f"- Petra's pace: {town} units before it researches town phase, {workers} workers,"
+        f" first barracks at {pace.BARRACKS_POP} pop, first attack {pace.FIRST_WAVE[0]}-"
+        f"{pace.FIRST_WAVE[1]} units"
+        f" (an aggressive Petra ages at {pace.AGGRESSIVE_TOWN_POP} pop and rushes instead)"
+    ]
+    if (cap := s.get("popCap", 0)) < town:
+        lines.append(
+            f"- Our cap is {cap}: below Petra's {town}-unit mark, so we cannot field an army"
+            " at its pace"
+        )
+    return lines
+
+
 def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     s = history[-1]
     now = s["time"]
@@ -74,6 +93,7 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
         f"- Resources (change over last {mmss(now - past['time'])}): {trend}",
         *_income(history),
         f"- Population: {s.get('pop', 0)}/{s.get('popCap', 0)} (max {s.get('popMax', '?')})",
+        *_pace(s),
         f"- Idle: {idle.get('workers', 0)} workers, {idle.get('military', 0)} soldiers",
         f"- Units: {_counts(own.get('units', {}))}",
         f"- Buildings: {_counts(own.get('buildings', {}))}",

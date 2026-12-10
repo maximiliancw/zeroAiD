@@ -98,17 +98,17 @@ def test_idle_cooldown_escalates_while_the_problem_persists():
     def idle(n):
         return {"workers": n, "military": 0}
 
-    keys = run(fresh(), *(snap(t, idle=idle(13)) for t in range(0, 1201, 60)))
+    keys = run(fresh(), *(snap(t, idle=idle(13), popCap=200) for t in range(0, 1201, 60)))
     assert sum(k == ["idle"] for k in keys) <= 4  # 180 s, 360 s, 720 s, then quiet
 
     keys = run(
         fresh(),
-        snap(0, idle=idle(13)),
-        snap(60, idle=idle(13)),
-        snap(240, idle=idle(13)),
-        snap(600, idle=idle(13)),
-        snap(660, idle=idle(13)),  # escalated cooldown still running: quiet
-        snap(720, idle=idle(20)),  # jumped by 7: news, speak up at once
+        snap(0, idle=idle(13), popCap=200),
+        snap(60, idle=idle(13), popCap=200),
+        snap(240, idle=idle(13), popCap=200),
+        snap(600, idle=idle(13), popCap=200),
+        snap(660, idle=idle(13), popCap=200),  # escalated cooldown still running: quiet
+        snap(720, idle=idle(20), popCap=200),  # jumped by 7: news, speak up at once
     )
     assert keys == [[], ["idle"], ["idle"], ["idle"], [], ["idle"]]
 
@@ -146,6 +146,7 @@ def test_idle_jump_restarts_the_cooldown_ladder():
 def test_cooldowns_are_long_enough_not_to_nag():
     cfg = AlertConfig()
     assert cfg.idle_cooldown == 180 and cfg.housing_cooldown == 120
+    assert cfg.pace_cooldown == 600
 
 
 def test_floating_resource_needs_duration():
@@ -186,8 +187,8 @@ def test_minimal_snapshot_raises_nothing():
 def test_old_events_are_not_announced_after_restart():
     old = attack(5) | {"time": 120.0}
     fresh_attack = attack(6) | {"time": 590.0}
-    assert run(fresh(), snap(600, events=[old])) == [[]]
-    assert run(fresh(), snap(600, events=[old, fresh_attack])) == [["attack:House"]]
+    assert run(fresh(), snap(600, events=[old], popCap=200)) == [[]]
+    assert run(fresh(), snap(600, events=[old, fresh_attack], popCap=200)) == [["attack:House"]]
 
 
 SPEND_OPTIONS = {

@@ -367,16 +367,23 @@ def test_runner_gives_the_advisor_the_configured_mode(tmp_path):
     assert r.next_tip == 90
 
 
-def test_the_tip_report_carries_the_resolved_shortcuts(tmp_path, monkeypatch):
-    """The keys come from the game's config, not from the model's memory: the Runner resolves
-    them once and both the tip and the answer report must carry them."""
-    import zeroaid.cli
+def test_the_tip_report_carries_the_keys_the_mod_reported(tmp_path):
+    """The keys come from the game, which maps its scancodes to the player's layout: the report
+    must carry what the snapshot says, not a guess."""
+    adv = FakeAdvisor()
+    r = runner(tmp_path, adv)
+    feed(r, snap(0, hotkeys={"backtowork": "Z", "idleworker": ","}))
+    feed(r, snap(200, idle={"workers": 12, "military": 0}, hotkeys={"backtowork": "Z"}))
+    assert "## Shortcuts" in adv.reports[-1]
+    assert "- Z: send the selected units back to their last task" in adv.reports[-1]
+    assert "Town bell" in adv.reports[-1]
 
-    monkeypatch.setattr(zeroaid.cli, "shortcuts", lambda path: {"backtowork": "B"})
+
+def test_a_snapshot_without_hotkeys_names_no_key(tmp_path):
+    """An older mod sends none: naming a key we cannot verify would be a guess."""
     adv = FakeAdvisor()
     r = runner(tmp_path, adv)
     feed(r, snap(0))
     feed(r, snap(200, idle={"workers": 12, "military": 0}))
-    assert "## Shortcuts" in adv.reports[-1]
-    assert "- B: send the selected units back to their last task" in adv.reports[-1]
     assert "Town bell" in adv.reports[-1]
+    assert "- Y:" not in adv.reports[-1]

@@ -11,6 +11,7 @@ MOD = Path(__file__).parent.parent / "src/zeroaid/mod/zeroaid/gui/session/zeroai
 HARNESS = Path(__file__).parent / "fixtures/mod_threats.mjs"
 OPTIONS_HARNESS = Path(__file__).parent / "fixtures/mod_options.mjs"
 CIVTECHS_HARNESS = Path(__file__).parent / "fixtures/mod_civtechs.mjs"
+HOTKEYS_HARNESS = Path(__file__).parent / "fixtures/mod_hotkeys.mjs"
 GOLDEN = Path(__file__).parent / "fixtures/mod_threats.json"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -69,3 +70,41 @@ def test_a_failed_civ_tech_scan_is_retried_not_cached():
     assert got["bonuses"], "the brief falls back to the bonus texts"
     assert [t["name"] for t in got["retried"]] == ["Triple Walls", "Servants", "Colonization"]
     assert got["readsAfterThird"] == got["readsAfterRepeat"], "the retry was not cached"
+
+
+def test_hotkeys_are_reported_as_the_players_own_key_labels():
+    """The game stores hotkeys as scancodes (QWERTY positions) and maps them to the layout. A tip
+    that said "press Y" would be wrong on a German keyboard, where that key is Z."""
+    out = subprocess.run(
+        ["node", str(HOTKEYS_HARNESS), str(MOD)], capture_output=True, text=True, check=True
+    ).stdout
+    got = json.loads(out)
+    assert got["hotkeys"] == {
+        "backtowork": "Z",
+        "idleworker": ".",  # the shortest binding, as the game shows it
+        "idlewarrior": "-",
+        "idleonly": "Ctrl+H",  # modifiers first, as the game shows them
+    }
+    assert "stop" not in got["hotkeys"], "an unbound action is omitted, not named empty"
+
+
+def test_a_rebind_mid_match_is_not_frozen_by_the_cache():
+    """The hotkey editor is a child page, so the bindings can change while the session lives."""
+    out = subprocess.run(
+        ["node", str(HOTKEYS_HARNESS), str(MOD)], capture_output=True, text=True, check=True
+    ).stdout
+    got = json.loads(out)
+    assert got["rebound"]["backtowork"] == "Y"
+    assert got["rebound"]["idleworker"] == ".", "the layout map is still cached"
+
+
+def test_a_missing_hotkey_api_leaves_the_snapshot_whole():
+    out = subprocess.run(
+        ["node", str(HOTKEYS_HARNESS), str(MOD), "broken"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    got = json.loads(out)
+    assert got["hotkeys"] == {}, "no key is better than a guessed one"
+    assert got["civ"] == "germ", "the snapshot still went out"

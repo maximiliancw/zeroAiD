@@ -13,9 +13,22 @@ from zeroaid.alerts import (
     options,
     shortfall,
 )
-from zeroaid.config import BELL, SHORTCUTS
 
 TREND_WINDOW = 180.0  # game seconds
+# What each key the mod reports does. The key itself comes from the game, which maps its scancode
+# names to the player's keyboard layout: "Y" is "Z" on a German keyboard.
+SHORTCUTS: dict[str, str] = {
+    "backtowork": "send the selected units back to their last task",
+    "idleworker": "select the next idle worker",
+    "idlewarrior": "select the next idle warrior",
+    "idleonly": "select only idle units",
+    "stop": "stop the selected units",
+}
+# The town bell has no key: it is the two bell buttons on a building that raises an alert.
+BELL = (
+    "the two bell buttons on a Civic Centre, Storehouse, Farmstead or Market (the Market bells"
+    " Traders): the gold one garrisons nearby civilians, the silver one sends them back to work"
+)
 
 
 def mmss(seconds: float) -> str:
@@ -117,7 +130,9 @@ def render(
     lines.append("## Alerts already given")
     lines += [f"- {a}" for a in recent_alerts] or ["- none"]
     lines.append("## Shortcuts (name one only when it fixes the situation)")
-    lines += [f"- {key}: {SHORTCUTS[name]}" for name, key in (keys or {}).items()]
+    lines += [
+        f"- {key}: {SHORTCUTS[name]}" for name, key in (keys or {}).items() if name in SHORTCUTS
+    ]
     lines.append(f"- Town bell: {BELL}")
     opts = options(s)
     once = one_off(s)  # heroes and wonders: "affordable" is no reason to name them

@@ -26,6 +26,7 @@ var g_ZeroAiD = {
 	"options": { "build": [], "train": [], "oneOff": [] },
 	"civTechs": {},
 	"civTechsWarned": false,
+	"keyNames": null,
 	"dropped": { "fogged": 0, "hidden": 0 },
 	"debug": Engine.ConfigDB_GetValue("user", "zeroaid.debug") === "true"
 };
@@ -191,6 +192,50 @@ function zeroAiDCivTechs(civ)
 	return techs;
 }
 
+// The keys the advisor may name, as the player's own keyboard labels them. The game stores its
+// hotkeys as scancodes (positions on a classic QWERTY keyboard) and maps them to the layout, so
+// "Y" is "Z" on a German keyboard and "/" is "-". The layout is cached; the bindings are not,
+// because the hotkey editor opens as a child page and can rebind mid-match.
+function zeroAiDHotkeys()
+{
+	const wanted = {
+		"session.backtowork": "backtowork",
+		"selection.idleworker": "idleworker",
+		"selection.idlewarrior": "idlewarrior",
+		"selection.idleonly": "idleonly",
+		"session.stop": "stop"
+	};
+	const out = {};
+	try
+	{
+		if (!g_ZeroAiD.keyNames)
+			g_ZeroAiD.keyNames = Engine.GetScancodeKeyNames() || {};
+		const names = g_ZeroAiD.keyNames;
+		// The game shows the modifiers first and the shortest combination (gui/common/hotkeys.js).
+		const special = key => ["Shift", "Alt", "Ctrl", "Super"].indexOf(key) == -1 ? key : " " + key;
+		const label = combination => {
+			const parts = combination.map(key => names[key]);
+			// A key the game cannot name is a key the advisor must not name either.
+			return parts.every(part => part) ? parts.sort((a, b) => special(a).localeCompare(special(b))).join("+") : null;
+		};
+		for (const action in wanted)
+		{
+			// An unbound hotkey arrives as an empty combination, not as a missing entry.
+			const labels = (Engine.GetHotkeyMap() || {})[action] || [];
+			const shown = labels.filter(combination => combination && combination.length).map(label).filter(Boolean);
+			if (!shown.length)
+				continue;
+			shown.sort((a, b) => a.length - b.length || a.localeCompare(b));
+			out[wanted[action]] = shown[0];
+		}
+	}
+	catch (e)
+	{
+		warn("zeroAiD: hotkeys: " + e);
+	}
+	return out;
+}
+
 // Structures bucketed by a threatRadius-sized grid, so a threat scan costs O(enemies + buildings)
 // instead of O(enemies × buildings). A cell is as wide as the threat radius, so anything within
 // reach of a unit sits in its own cell or one of the eight around it. Cells hold indexes, so a
@@ -322,6 +367,8 @@ function zeroAiDSnapshot()
 		"civBonuses": (g_CivData[me.civ]?.CivBonuses || []).map(b => ({ "name": b.Name, "description": b.Description })),
 		// The civ's own technologies, for the same brief: the effects, not the prose.
 		"civTechs": zeroAiDCivTechs(me.civ),
+		// The player's own key labels, for a tip that names a shortcut.
+		"hotkeys": zeroAiDHotkeys(),
 		"phase": me.phase,
 		"res": me.resourceCounts,
 		"gathered": me.statistics?.resourcesGathered,

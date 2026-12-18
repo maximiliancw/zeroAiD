@@ -332,6 +332,7 @@ function zeroAiDSnapshot()
 	const units = {};
 	const buildings = {};
 	const foundations = {};
+	const idleTrainers = {};
 	const structures = [];
 	for (const s of own)
 	{
@@ -340,8 +341,13 @@ function zeroAiDSnapshot()
 		{
 			const counts = s.foundation ? foundations : buildings;
 			counts[cls] = (counts[cls] || 0) + 1;
-			if (!s.foundation && s.position)
+			if (s.foundation)
+				continue;
+			if (s.position)
 				structures.push(s);
+			// A trainer with an empty queue: an idle civic centre is a slow economy's first cause.
+			if (s.trainer && s.production && !s.production.queue.length)
+				idleTrainers[cls] = (idleTrainers[cls] || 0) + 1;
 		}
 		else if (s.identity.classes.indexOf("Unit") != -1)
 			units[cls] = (units[cls] || 0) + 1;
@@ -376,6 +382,7 @@ function zeroAiDSnapshot()
 		"popCap": me.popLimit,
 		"popMax": me.popMax,
 		"idle": { "workers": idle(g_WorkerTypes), "military": idle(g_MilitaryTypes) },
+		"idleTrainers": idleTrainers,
 		"own": { "units": units, "buildings": buildings },
 		"foundations": foundations,
 		"researching": researching,

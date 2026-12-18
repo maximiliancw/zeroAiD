@@ -27,6 +27,7 @@ def test_pace_matches_the_petra_source():
     assert (pace.town_phase_pop(200), pace.target_workers(200)) == (100, 100)
     assert (pace.town_phase_pop(100), pace.target_workers(100)) == (50, 50)
     assert pace.FIRST_WAVE == (31, 48) and pace.BARRACKS_POP == 25
+    assert pace.RUSH == (16, 24)  # attackManager.js:45-61: rushSize [20], [18, 22], [16, 20, 24]
     assert pace.AGGRESSIVE_TOWN_POP == 50
 
 
@@ -34,7 +35,7 @@ def test_digest_states_petra_pace_and_a_population_below_it():
     report = render([snap(60, pop=40, popCap=60)])
     assert "Petra's pace: 150 units before it researches town phase, 150 workers" in report
     assert "first barracks at 25 pop" in report
-    assert f"Petra's first wave: {pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units" in report
+    assert f"- Petra's attacks: {pace.attacks()}, whatever our phase." in report
     assert "Our population is 40 of a cap of 60: Petra reaches 150" in report
     assert "cannot field an army" in report  # a cap below the mark is the loss
     roomy = render([snap(60, pop=40, popCap=200)])

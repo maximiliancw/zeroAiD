@@ -8,6 +8,7 @@ mid-match, and the review must still cover the whole match.
 
 import json
 import logging
+import statistics
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -17,6 +18,9 @@ from zeroaid.digest import mmss
 log = logging.getLogger(__name__)
 
 SAMPLE_EVERY = 30.0  # game seconds between samples
+CHECKPOINTS = (300.0, 600.0)  # game seconds: the opening, compared against the player's own matches
+LOSS_WINDOW = 180.0  # game seconds: a raid's worth of population loss
+LOSS_MIN = 10  # units; a smaller fall is attrition, not a raid
 SAMPLE_KEYS = frozenset({"time", "pop", "popCap", "workers", "phase"})
 # The classes the mod emits for units that gather: the game's own g_WorkerTypes, plus the
 # citizen soldiers. Two approximations: "Cavalry" comes before "Champion" and "Hero" in the
@@ -30,11 +34,46 @@ def workers(snap: dict) -> int:
     return sum(n for cls, n in units.items() if cls in WORKER_CLASSES)
 
 
+def pop_at(samples: Sequence[dict], t: float) -> int | None:
+    """Population at game time t: the sample on that grid point, None when the match missed it."""
+    s = min(samples, key=lambda s: abs(s["time"] - t))
+    reached = samples[-1]["time"] >= t  # a match that ended at 4:35 has no 5:00
+    return s["pop"] if reached and abs(s["time"] - t) <= SAMPLE_EVERY else None
+
+
+def _checkpoints(samples: Sequence[dict], earlier: Sequence[Sequence[dict]]) -> str | None:
+    """The opening's population against the median of the player's own earlier matches: the
+    only growth yardstick on disk, since the replay records none of Petra's commands."""
+    parts = []
+    for t in CHECKPOINTS:
+        if (pop := pop_at(samples, t)) is None:
+            continue
+        part = f"at {mmss(t)}: {pop}"
+        others = [p for e in earlier if (p := pop_at(e, t)) is not None]
+        if len(others) >= 2:
+            part += f" (your last {len(others)} matches: {statistics.median(others):.0f})"
+        parts.append(part)
+    return f"- Population {', '.join(parts)}." if parts else None
+
+
+def _loss(samples: Sequence[dict]) -> tuple[dict, dict] | None:
+    """The biggest fall in population within LOSS_WINDOW: the raid the player should read about."""
+    best, most = None, LOSS_MIN - 1
+    for i, a in enumerate(samples):
+        for b in samples[i + 1 :]:
+            if b["time"] - a["time"] > LOSS_WINDOW:
+                break
+            if a["pop"] - b["pop"] > most:
+                best, most = (a, b), a["pop"] - b["pop"]
+    return best
+
+
 def render(
     match,
     samples: Sequence[dict],
     stats: commands.Stats | None = None,
     previous: Sequence[commands.Stats] = (),
+    earlier: Sequence[Sequence[dict]] = (),
 ) -> str:
     first, last = samples[0], samples[-1]
     pop_max = pace.pop_max(first)
@@ -45,8 +84,16 @@ def render(
         f"# Match {match} — {mmss(last['time'])}, {first.get('civ', '?')}, {last['phase']} phase",
         f"- Peak population {peak['pop']}{cap} (max {pop_max});"
         f" {last['workers']} workers at the end, {max(s['workers'] for s in samples)} at best.",
-        f"- Petra's pace: {pace.summary(pop_max)}.",
+        f"- Petra's pace: {pace.summary(pop_max)}; {pace.attacks()}.",
     ]
+    if checkpoints := _checkpoints(samples, earlier):
+        lines.append(checkpoints)
+    if loss := _loss(samples):
+        a, b = loss
+        lines.append(
+            f"- Biggest loss: {a['pop'] - b['pop']} units between {mmss(a['time'])} and"
+            f" {mmss(b['time'])} ({a['pop']} to {b['pop']})."
+        )
     reached = next((s for s in samples if s["pop"] >= town), None)
     if samples[0]["pop"] >= town:  # a mid-match restart never saw the crossing
         lines.append(
@@ -83,6 +130,15 @@ def _load(line: str) -> dict | None:
     return sample if isinstance(sample, dict) and SAMPLE_KEYS <= sample.keys() else None
 
 
+def _samples(path: Path) -> list[dict]:
+    """The readable samples of one match, by time; a missing file is an empty match."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):  # ValueError: an older match's file that is not UTF-8
+        return []
+    return sorted((s for line in lines if (s := _load(line)) is not None), key=lambda s: s["time"])
+
+
 class Review:
     """Sample a match every 30 game s and render its review from the samples on disk."""
 
@@ -116,15 +172,14 @@ class Review:
     def _path(self, suffix: str) -> Path:
         return self.folder / f"{self.match}.{suffix}"
 
-    def _lines(self) -> list[str]:
-        try:
-            return self._path("jsonl").read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return []
+    def _earlier(self) -> list[list[dict]]:
+        """The previous matches' samples, newest first, for the opening checkpoints."""
+        paths = commands.previous(self.folder, "jsonl", self.match)
+        return [rows for path in paths if (rows := _samples(path))]
 
     def _last_time(self) -> float | None:
-        times = [s["time"] for line in self._lines() if (s := _load(line)) is not None]
-        return max(times) if times else None
+        samples = _samples(self._path("jsonl"))
+        return samples[-1]["time"] if samples else None
 
     def _append(self, sample: dict) -> None:
         try:
@@ -151,17 +206,15 @@ class Review:
         """Render the current match's review; None while it has no samples."""
         if self.match is None:
             return None
-        samples = sorted(
-            (s for line in self._lines() if (s := _load(line)) is not None),
-            key=lambda s: s["time"],
-        )
+        samples = _samples(self._path("jsonl"))
         if not samples:
             return None
         path = self._path("md")
         stats = commands.stats_for(self.game, self.folder, self.match)
         previous = commands.history(self.folder, self.match) if stats else ()
         try:
-            path.write_text(render(self.match, samples, stats, previous), encoding="utf-8")
+            text = render(self.match, samples, stats, previous, self._earlier())
+            path.write_text(text, encoding="utf-8")
         except OSError as e:  # the samples stay on disk, so the next finish retries
             log.warning("could not write the review %s: %s", path, e)
             return None

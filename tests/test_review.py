@@ -42,9 +42,11 @@ def test_review_names_a_population_that_never_reached_petra(tmp_path):
     assert text.startswith("# Match 1 — 20:00, athen, town phase")
     assert "Peak population 40 of a cap of 60 (max 300)" in text
     assert "Petra's pace: 150 units before it researches town phase, 150 workers" in text
-    assert f"first attack {pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units" in text, (
-        "the review keeps the wave the digest omits"
+    assert (
+        f"first barracks at 25 pop (an aggressive Petra ages at 50 pop); {pace.attacks()}." in text
     )
+    assert "Population at 5:00" not in text, "no sample on the grid point, no claim"
+    assert "Biggest loss" not in text
     assert "The population never reached Petra's 150-unit mark (40 at best)" in text
     assert "Phases: village at 0:00, town at 10:00." in text
 
@@ -131,6 +133,40 @@ def test_last_returns_the_newest_review(tmp_path):
     (tmp_path / "1794797811900.md").write_text("new")
     (tmp_path / "notes.md").write_text("not a review")
     assert last(tmp_path).name == "1794797811900.md"
+
+
+def test_review_compares_the_opening_against_the_players_own_matches(tmp_path):
+    """The two matches of 18 Dec: 20 pop at 5:00 lost, 25 won. Petra's own growth is not in
+    the replay, so the yardstick is the player's earlier matches, and only with two or more."""
+    for match, pops in ((1, (24, 50)), (2, (30, 60))):
+        r = Review(tmp_path)
+        for t, pop in zip((0, 300, 600), (10, *pops), strict=True):
+            r.add(snap(t, match=match, pop=pop))
+        r.finish()
+    assert "Population at 5:00: 24, at 10:00: 50." in (tmp_path / "1.md").read_text()
+    r = Review(tmp_path)
+    for t, pop in ((0, 10), (300, 20), (600, 40)):
+        r.add(snap(t, match=3, pop=pop))
+    text = r.finish().read_text()
+    assert "- Population at 5:00: 20 (your last 2 matches: 27), at 10:00: 40 (your last 2" in text
+    assert "matches: 55)." in text
+    short = Review(tmp_path / "short")  # resigned at 4:30: no 5:00 to report
+    for t, pop in ((0, 10), (270, 20)):
+        short.add(snap(t, pop=pop))
+    assert "Population at" not in short.finish().read_text()
+
+
+def test_review_names_the_biggest_loss(tmp_path):
+    """Match 1797620176358: 57 units at 16:32, 14 at 18:37, after an 18-unit rush."""
+    r = Review(tmp_path)
+    for t, pop in ((0, 10), (990, 57), (1050, 29), (1110, 14), (1200, 33), (1800, 35)):
+        r.add(snap(t, pop=pop))
+    text = r.finish().read_text()
+    assert "- Biggest loss: 43 units between 16:30 and 18:30 (57 to 14)." in text
+    slow = Review(tmp_path / "slow")
+    for t, pop in ((0, 60), (300, 55), (600, 50), (900, 45)):  # attrition, not a raid
+        slow.add(snap(t, pop=pop))
+    assert "Biggest loss" not in slow.finish().read_text()
 
 
 def test_render_of_a_single_sample_has_no_phase_change():

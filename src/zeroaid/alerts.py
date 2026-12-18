@@ -15,10 +15,15 @@ TEMPLATES: dict[str, list[str]] = {
         "Enemies strike at our {target}!",
         "To arms! The {target} is under attack.",
     ],
+    # Soldiers spread out gathering die to a rush one by one, so the sighting itself says what
+    # to do: a tip would come 30 s later, after the first losses.
     "army": [
-        "An enemy army approaches our {near}: {count} units, mostly {main}.",
-        "Your Highness, {count} enemy units, mostly {main}, near our {near}.",
-        "Enemy forces sighted by our {near}: {count} strong, mostly {main}.",
+        "An enemy army approaches our {near}: {count} units, mostly {main}. Gather the soldiers"
+        " at the civic center and ring the bell.",
+        "Your Highness, {count} enemy units, mostly {main}, near our {near}. Pull the soldiers"
+        " together at the civic center and ring the bell.",
+        "Enemy forces sighted by our {near}: {count} strong, mostly {main}. Soldiers to the"
+        " civic center, and ring the bell.",
     ],
     "housing": [
         "We need more houses, Your Highness. Our people have no room.",
@@ -50,6 +55,12 @@ TEMPLATES: dict[str, list[str]] = {
         "Our economy slows: {total} per minute now, and {res} fell most.",
         "Income is down to {total} per minute, Your Highness. Look to our {res} gatherers.",
     ],
+    "trainer": [
+        "The civic centre stands idle, Your Highness. Train women: one every eight seconds is"
+        " how we grow.",
+        "Nothing trains at our civic centre. Queue women and keep it busy.",
+        "Our civic centre is silent, Your Highness. Set it to train women again.",
+    ],
     "pace": [
         "Our houses hold {cap} souls, Your Highness. Petra grows to {town} before it ages.",
         "We are capped at {cap}. Petra reaches {town} before its town phase. Build houses.",
@@ -63,6 +74,14 @@ IDLE_WORSEN_STEP = 5  # workers; a smaller change waits for the cooldown instead
 INCOME_RECENT = 60.0  # game seconds
 INCOME_PRIOR = 120.0  # game seconds before the recent window
 PACE_AFTER = 600.0  # game seconds before a low cap is a loss rather than the opening
+# A female citizen costs 50 food and trains in 8 s (template_unit_support_female_citizen.xml).
+TRAIN_FOOD = 50
+TRAINER_AFTER = 60.0  # game seconds: before that the first queue of the match is still being set
+
+
+def _lately(history: Sequence[dict], key) -> bool:
+    """True when the last two snapshots both satisfy key: one reading is noise."""
+    return len(history) >= 2 and all(key(s) for s in (history[-2], history[-1]))
 
 
 def _gathered_at(history: Sequence[dict], t: float) -> dict | None:
@@ -208,6 +227,12 @@ class Alerts:
         if housing:
             yield "housing", c.housing_cooldown, "housing", {}
 
+        # An idle civic centre is where a slow economy starts: Petra never leaves its own idle.
+        # Not while housed (the housing nag owns that), nor without the food for one woman.
+        cc_idle = _lately(history, lambda s: s.get("idleTrainers", {}).get("CivCentre"))
+        if cc_idle and now >= TRAINER_AFTER and pop < cap and res.get("food", 0) >= TRAIN_FOOD:
+            yield "trainer", c.idle_cooldown, "trainer", {}
+
         # The absolute version of the housing alert: the cap itself, against Petra's pace.
         # It may speak in the same tick as the relative nag: one says "build houses", the other
         # says how far behind the pace that cap leaves us.
@@ -215,9 +240,7 @@ class Alerts:
         if now >= PACE_AFTER and 0 < cap < town and not house_coming:
             yield "pace", c.pace_cooldown, "pace", {"cap": cap, "town": town}
 
-        if len(history) >= 2 and all(
-            s.get("idle", {}).get("workers", 0) >= c.idle_min for s in (history[-2], history[-1])
-        ):
+        if _lately(history, lambda s: s.get("idle", {}).get("workers", 0) >= c.idle_min):
             n = snap["idle"]["workers"]
             # The same nag every minute is noise: speak up at once only when it got worse,
             # and back off while the same count keeps standing there.

@@ -79,11 +79,10 @@ def _pace(s: dict) -> list[str]:
     pop_max = pace.pop_max(s)
     town = pace.town_phase_pop(pop_max)
     lines = [
-        f"- Petra's pace: {pace.summary(pop_max, wave=False)}",
+        f"- Petra's pace: {pace.summary(pop_max)}",
         # Its own line, because the deadline outranks the phase: a tip that trades the army for
         # an advance loses the match, and the model has to see the wave as a deadline.
-        f"- Petra's first wave: {pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units, whatever our"
-        " phase.",
+        f"- Petra's attacks: {pace.attacks()}, whatever our phase.",
     ]
     pop, cap = s.get("pop", 0), s.get("popCap") or 0
     if pop < town:
@@ -107,6 +106,9 @@ def render(
         f"{r} {res.get(r, 0):.0f} ({res.get(r, 0) - old.get(r, 0):+.0f})" for r in RESOURCES
     )
     idle, own = s.get("idle", {}), s.get("own", {})
+    idle_line = f"- Idle: {idle.get('workers', 0)} workers, {idle.get('military', 0)} soldiers"
+    if s.get("idleTrainers"):
+        idle_line += f"; idle buildings: {_counts(s['idleTrainers'])}"
     lines = [
         f"# Game report at {mmss(now)}",
         f"- Civilization: {s.get('civ', '?')}, phase: {s.get('phase') or 'village'}",
@@ -114,7 +116,7 @@ def render(
         *_income(history),
         f"- Population: {s.get('pop', 0)}/{s.get('popCap') or 0} (max {s.get('popMax', '?')})",
         *_pace(s),
-        f"- Idle: {idle.get('workers', 0)} workers, {idle.get('military', 0)} soldiers",
+        idle_line,
         f"- Units: {_counts(own.get('units', {}))}",
         f"- Buildings: {_counts(own.get('buildings', {}))}",
         f"- Under construction: {_counts(s.get('foundations', {}))}",

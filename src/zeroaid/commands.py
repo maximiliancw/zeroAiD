@@ -12,7 +12,7 @@ is the game time. Only the human's commands are recorded; the AI issues its own 
 import json
 import logging
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -191,20 +191,29 @@ def save(folder: Path, match: int, stats: Stats) -> None:
         log.warning("could not save the command stats: %s", e)
 
 
+def previous(folder: Path, suffix: str, match: int | None) -> Iterator[Path]:
+    """The earlier matches' `<match>.<suffix>` files, newest first, at most HISTORY of them."""
+    if not folder.is_dir():
+        return
+    found = 0
+    for path in sorted(folder.glob(f"*.{suffix}"), reverse=True):
+        stem = path.name.removesuffix(f".{suffix}")
+        if not stem.isdigit() or (match is not None and int(stem) >= match):
+            continue  # neither the match being reviewed nor a later one is its history
+        yield path
+        found += 1
+        if found >= HISTORY:
+            break
+
+
 def history(folder: Path, match: int) -> list[Stats]:
     """The previous matches' stats, newest first, for the trend line."""
-    if not folder.is_dir():
-        return []
     out = []
-    for path in sorted(folder.glob("*.commands.json"), reverse=True):
-        if path.name == f"{match}.commands.json":
-            continue  # the match being reviewed is not its own history
+    for path in previous(folder, "commands.json", match):
         try:
             out.append(Stats(**json.loads(path.read_text(encoding="utf-8"))))
         except (OSError, ValueError, TypeError):
             continue  # a torn or older file is not worth failing the review over
-        if len(out) >= HISTORY:
-            break
     return out
 
 

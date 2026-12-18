@@ -142,12 +142,19 @@ def test_render_without_keys_still_offers_the_bell():
     assert "- Y:" not in report
 
 
-def test_the_first_wave_gets_its_own_line():
+def test_the_attacks_get_their_own_line():
     """The deadline outranks the phase: a tip that trades the army for an advance loses the
-    match, so the wave must not be a clause at the end of the pace line."""
+    match, so the attacks must not be a clause at the end of the pace line. The rush comes
+    first: an 18-unit rush at 16:50 took 43 of 57 units while the digest promised a 31-48 wave."""
     report = render([snap(0)])
-    wave = f"{pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]}"
-    assert f"- Petra's first wave: {wave} units, whatever our phase." in report
+    assert f"- Petra's attacks: {pace.attacks()}, whatever our phase." in report
+    assert "rush of 16-24 infantry" in pace.attacks() and "waves of 31-48 units" in pace.attacks()
     assert "whether or not we have aged" not in report, "the prompt says it; the digest must not"
     pace_line = next(x for x in report.splitlines() if "Petra's pace" in x)
-    assert "first attack" not in pace_line, "the wave is not buried in the pace line"
+    assert "a rush of" not in pace_line, "the attacks are not buried in the pace line"
+
+
+def test_idle_buildings_are_named_only_when_there_are_any():
+    assert "- Idle: 0 workers, 0 soldiers\n" in render([snap(0)])
+    report = render([snap(0, idleTrainers={"CivCentre": 1, "Barracks": 2})])
+    assert "- Idle: 0 workers, 0 soldiers; idle buildings: barracks 2, civic center 1" in report

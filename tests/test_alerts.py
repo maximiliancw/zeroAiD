@@ -60,6 +60,31 @@ def test_housing_margin_foundations_and_max():
     assert run(fresh(), snap(10, pop=299, popCap=300, popMax=300)) == [[]]
 
 
+def test_idle_civic_centre_needs_two_snapshots_room_and_food():
+    """A civic centre that stops training is where tonight's 20 pop at 5:00 came from."""
+    idle = {"CivCentre": 1}
+    assert run(fresh(), snap(60, idleTrainers=idle), snap(62, idleTrainers=idle)) == [
+        [],
+        ["trainer"],
+    ]
+    # The first minute is the player setting the first queue, not an idle civic centre.
+    assert run(fresh(), snap(0, idleTrainers=idle), snap(2, idleTrainers=idle)) == [[], []]
+    assert run(fresh(), snap(60, idleTrainers=idle), snap(62, idleTrainers={})) == [[], []]
+    busy = {"Barracks": 1}  # an idle barracks is not the economy's problem
+    assert run(fresh(), snap(60, idleTrainers=busy), snap(62, idleTrainers=busy)) == [[], []]
+    # Housed: the housing nag speaks, the trainer stays quiet.
+    housed = [snap(t, idleTrainers=idle, pop=20, popCap=20) for t in (60, 62)]
+    assert run(fresh(), *housed) == [["housing"], []]
+    poor = [snap(t, idleTrainers=idle, res={"food": 49}) for t in (60, 62)]
+    assert run(fresh(), *poor) == [[], []]
+
+
+def test_idle_civic_centre_keeps_the_idle_cooldown():
+    idle = {"CivCentre": 1}
+    snaps = [snap(t, idleTrainers=idle) for t in (60, 62, 160, 242)]
+    assert run(fresh(), *snaps) == [[], ["trainer"], [], ["trainer"]]
+
+
 def test_idle_workers_need_two_snapshots():
     idle = {"workers": 3, "military": 0}
     assert run(fresh(), snap(10, idle=idle), snap(12, idle=idle)) == [[], ["idle"]]

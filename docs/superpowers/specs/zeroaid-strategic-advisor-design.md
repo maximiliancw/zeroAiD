@@ -52,7 +52,7 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
   1:30 ago". Nothing is inferred about fogged units.
 - **Options with costs:** each option is listed with its cost and either `affordable` or what
   is missing, e.g. `need 120 stone`. Python computes affordability.
-- **Plan block:** the current plan (section 3) or "none yet".
+- **Plan block:** the current plan (section 3); omitted while no plan exists.
 - **Concrete resource alert:** the hoarding alert names the most expensive affordable option
   whose cost uses the floating resource, e.g. "7300 wood sits idle. A Fortress would use it."
   Without costs (v1 snapshot) it keeps today's wording.
@@ -61,17 +61,18 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
 
 ### 3. Plan and modes
 
-**Plan.** The tip call (the high-effort request) asks for a JSON reply:
+**Plan.** The tip call (the high-effort request) ends its reply with one fixed line:
 
-    {"tip": "<one tip or null>", "plan": {"goal": "...", "by": "16:00", "steps": ["...", "..."]}}
+    PLAN: <goal> | by <m:ss> | <step>; <step>; <step>
 
-- `steps` holds at most three entries. Python stores the plan per match and adds it to every
-  report. Answers read the plan but never change it.
+- At most three steps. Python stores the line per match as plain text and adds it to every
+  report as a `## Plan` block (omitted before the first tip). Answers read the plan but never
+  change it. A `NONE` tip still carries the line.
 - What the player says, e.g. "let's go for rams", reaches the next tip through the recent
   conversation, and that tip revises the plan.
 - Tips judge progress against the plan, e.g. "we are behind: city phase is two minutes off".
-- JSON output uses the OpenAI-style `response_format`. Whether DeepSeek supports it is
-  unverified. If it does not, the tip reply ends with a fixed `PLAN:` line, parsed instead.
+- The line format was chosen over `response_format` JSON (never tried): it works with
+  thinking enabled and with any OpenAI-style server, and nothing in Python needs the fields.
 
 **Modes.** Config: `mode = "advisor"` (default) and `ask_mode = true`. With `ask_mode`, the
 advisor asks at match start: "Which mode, Your Highness: coach, advisor or teacher?"
@@ -106,7 +107,8 @@ wood fell most". Own economy only, no extra LLM call.
   total income is at least 25% below prior, and that holds on two consecutive snapshots. Names
   the resource whose income fell most. Silent while threats are visible and for 60 s after an
   attack event: fights drain income, and the report still shows the drop. Cooldown 180 s.
-  Thresholds live in `AlertConfig` (`income_drop`, `income_cooldown`, `income_quiet`).
+  Thresholds live in `AlertConfig` (`income_drop`, `income_cooldown`, `income_quiet`); the
+  quiet window after a fight also holds the idle-worker alert.
 - **Totals:** only `food`, `wood`, `stone`, `metal` count. The game's `vegetarianFood` is a
   subset of food and is ignored.
 - **History length:** the bridge keeps twice the income windows (360 game seconds) of snapshots instead of 100
@@ -115,8 +117,8 @@ wood fell most". Own economy only, no extra LLM call.
 
 ## Error handling
 
-- Invalid or incomplete tip JSON: keep the previous plan, log the reply, speak the tip text if
-  present. A plan failure never stops the advisor.
+- A tip reply without a usable `PLAN:` line: keep the previous plan, log the raw reply, speak
+  the tip text if present. A plan failure never stops the advisor.
 - v1 snapshot: no cost or enemy blocks; the report says costs are unknown.
 - Unrecognized mode word: treated as a question.
 
@@ -128,7 +130,7 @@ One runnable check per part, offline, from recorded snapshots:
    covered by the existing debug-flag check.
 2. Enemy memory: largest count and last-seen time across snapshots; reset on a new match.
 3. Report: `affordable` versus `need X`; concrete resource alert; v1 fallback.
-4. Plan: valid JSON updates the plan; invalid JSON keeps it.
+4. Plan: a `PLAN:` line updates the plan; a reply without one keeps it.
 5. Modes: keyword matching and tip interval per mode.
 6. Economy growth: steady income stays silent; a 25%+ drop fires once and respects the
    cooldown; a drop during a fight stays silent; snapshots without `gathered` change nothing.

@@ -79,7 +79,7 @@ class AlertConfig(BaseModel):
     phase_cooldown: float = 120
     income_drop: float = 0.25
     income_cooldown: float = 180
-    income_quiet: float = 60
+    income_quiet: float = 60  # seconds after a fight the income and idle nags stay silent
 
 
 class Config(BaseModel):

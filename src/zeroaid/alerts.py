@@ -216,6 +216,9 @@ class Alerts:
 
         if attacked or snap.get("threats"):
             self._fight = now
+        # Workers scatter and gathering stops in a raid: the economy nags hold their tongue in
+        # and just after a fight, then what is still wrong is news again.
+        quiet = now - self._fight >= c.income_quiet
 
         pop, cap = snap.get("pop", 0), snap.get("popCap", 0)
         house_coming = snap.get("foundations", {}).get("House", 0)
@@ -227,21 +230,31 @@ class Alerts:
         if housing:
             yield "housing", c.housing_cooldown, "housing", {}
 
+        town = pace.town_phase_pop(pace.pop_max(snap))
+        idle_n = snap.get("idle", {}).get("workers", 0)
+        idle_lately = _lately(history, lambda s: s.get("idle", {}).get("workers", 0) >= c.idle_min)
+        workers_idle = quiet and idle_lately
         # An idle civic centre is where a slow economy starts: Petra never leaves its own idle.
-        # Not while housed (the housing nag owns that), nor without the food for one woman.
+        # Housing and idle workers have their own nags; past Petra's town-phase population the
+        # opening is over and growth is no longer the lesson.
         cc_idle = _lately(history, lambda s: s.get("idleTrainers", {}).get("CivCentre"))
-        if cc_idle and now >= TRAINER_AFTER and pop < cap and res.get("food", 0) >= TRAIN_FOOD:
+        if (
+            cc_idle
+            and now >= TRAINER_AFTER
+            and pop < min(cap, town)
+            and res.get("food", 0) >= TRAIN_FOOD
+            and not idle_lately  # scattered by a raid still counts: the idle nag is just muted
+        ):
             yield "trainer", c.idle_cooldown, "trainer", {}
 
         # The absolute version of the housing alert: the cap itself, against Petra's pace.
         # It may speak in the same tick as the relative nag: one says "build houses", the other
         # says how far behind the pace that cap leaves us.
-        town = pace.town_phase_pop(pace.pop_max(snap))
         if now >= PACE_AFTER and 0 < cap < town and not house_coming:
             yield "pace", c.pace_cooldown, "pace", {"cap": cap, "town": town}
 
-        if _lately(history, lambda s: s.get("idle", {}).get("workers", 0) >= c.idle_min):
-            n = snap["idle"]["workers"]
+        if workers_idle:
+            n = idle_n
             # The same nag every minute is noise: speak up at once only when it got worse,
             # and back off while the same count keeps standing there.
             cooldown = c.idle_cooldown * 2 ** min(self._idle_repeats, 2)
@@ -276,6 +289,7 @@ class Alerts:
         nxt = snap.get("nextPhase")
         if (
             nxt
+            and nxt.get("ready", True)  # older mods report resources only
             and not any(r.startswith("phase_") for r in snap.get("researching", []))
             and not shortfall(nxt["cost"], res)
             # The advance is only news when the army can already meet the wave it invites:
@@ -288,7 +302,7 @@ class Alerts:
         rate, before = income_windows(history) or ({}, {})
         total, prior = sum(rate.values()), sum(before.values())
         drop = prior > 0 and total <= (1 - c.income_drop) * prior
-        if drop and self._dropping and now - self._fight >= c.income_quiet:
+        if drop and self._dropping and quiet:
             fell = min(RESOURCES, key=lambda r: rate[r] - before[r])
             yield "income", c.income_cooldown, "income", {"total": round(total), "res": fell}
         self._dropping = drop

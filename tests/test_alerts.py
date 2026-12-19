@@ -21,6 +21,10 @@ def run(alerts, *snaps):
     return keys
 
 
+def idle(n):
+    return {"workers": n, "military": 0}
+
+
 def attack(seq, time=0.0):
     return {"seq": seq, "time": time, "type": "attack", "target": "House", "attacker": 2}
 
@@ -62,38 +66,47 @@ def test_housing_margin_foundations_and_max():
 
 def test_idle_civic_centre_needs_two_snapshots_room_and_food():
     """A civic centre that stops training is where tonight's 20 pop at 5:00 came from."""
-    idle = {"CivCentre": 1}
-    assert run(fresh(), snap(60, idleTrainers=idle), snap(62, idleTrainers=idle)) == [
+    cc = {"CivCentre": 1}
+    assert run(fresh(), snap(60, idleTrainers=cc), snap(62, idleTrainers=cc)) == [
         [],
         ["trainer"],
     ]
     # The first minute is the player setting the first queue, not an idle civic centre.
-    assert run(fresh(), snap(0, idleTrainers=idle), snap(2, idleTrainers=idle)) == [[], []]
-    assert run(fresh(), snap(60, idleTrainers=idle), snap(62, idleTrainers={})) == [[], []]
+    assert run(fresh(), snap(0, idleTrainers=cc), snap(2, idleTrainers=cc)) == [[], []]
+    assert run(fresh(), snap(60, idleTrainers=cc), snap(62, idleTrainers={})) == [[], []]
     busy = {"Barracks": 1}  # an idle barracks is not the economy's problem
     assert run(fresh(), snap(60, idleTrainers=busy), snap(62, idleTrainers=busy)) == [[], []]
     # Housed: the housing nag speaks, the trainer stays quiet.
-    housed = [snap(t, idleTrainers=idle, pop=20, popCap=20) for t in (60, 62)]
+    housed = [snap(t, idleTrainers=cc, pop=20, popCap=20) for t in (60, 62)]
     assert run(fresh(), *housed) == [["housing"], []]
-    poor = [snap(t, idleTrainers=idle, res={"food": 49}) for t in (60, 62)]
+    poor = [snap(t, idleTrainers=cc, res={"food": 49}) for t in (60, 62)]
     assert run(fresh(), *poor) == [[], []]
 
 
+def test_idle_civic_centre_yields_to_idle_workers_and_ends_with_the_opening():
+    """Tonight's match: at 60 min, 40 idle workers and 228 pop, it still asked for women."""
+    cc = {"CivCentre": 1}
+    # Workers already idle: training more of them is not the fix, the idle nag speaks.
+    slack = [snap(t, idleTrainers=cc, idle=idle(3)) for t in (60, 62)]
+    assert run(fresh(), *slack) == [[], ["idle"]]
+    # Past Petra's town-phase population the opening is over: nothing more to teach here.
+    grown = [snap(t, idleTrainers=cc, pop=150, popCap=200) for t in (60, 62)]
+    assert run(fresh(), *grown) == [[], []]
+    still = [snap(t, idleTrainers=cc, pop=149, popCap=200) for t in (60, 62)]
+    assert run(fresh(), *still) == [[], ["trainer"]]
+
+
 def test_idle_civic_centre_keeps_the_idle_cooldown():
-    idle = {"CivCentre": 1}
-    snaps = [snap(t, idleTrainers=idle) for t in (60, 62, 160, 242)]
+    cc = {"CivCentre": 1}
+    snaps = [snap(t, idleTrainers=cc) for t in (60, 62, 160, 242)]
     assert run(fresh(), *snaps) == [[], ["trainer"], [], ["trainer"]]
 
 
 def test_idle_workers_need_two_snapshots():
-    idle = {"workers": 3, "military": 0}
-    assert run(fresh(), snap(10, idle=idle), snap(12, idle=idle)) == [[], ["idle"]]
+    assert run(fresh(), snap(10, idle=idle(3)), snap(12, idle=idle(3))) == [[], ["idle"]]
 
 
 def test_idle_realerts_at_once_only_when_it_gets_worse():
-    def idle(n):
-        return {"workers": n, "military": 0}
-
     keys = run(
         fresh(),
         snap(10, idle=idle(13)),
@@ -105,10 +118,22 @@ def test_idle_realerts_at_once_only_when_it_gets_worse():
     assert keys == [[], ["idle"], [], ["idle"], ["idle"]]
 
 
-def test_idle_alert_returns_when_the_problem_comes_back():
-    def idle(n):
-        return {"workers": n, "military": 0}
+def test_idle_workers_stay_quiet_during_and_just_after_a_fight():
+    """Four idle alerts in ten seconds while a raid scattered the workers (22:15 tonight)."""
 
+    keys = run(
+        fresh(),
+        snap(100, idle=idle(10), events=[attack(1, 100)]),
+        snap(102, idle=idle(10)),  # two snapshots idle, but the fight is 2 s old
+        snap(106, idle=idle(16)),  # fleeing: worse by 6, would have spoken at once
+        snap(110, idle=idle(25)),
+        snap(159, idle=idle(25)),  # still inside the quiet window
+        snap(160, idle=idle(25)),  # the window has passed: the stragglers are news
+    )
+    assert keys == [["attack:House"], [], [], [], [], ["idle"]]
+
+
+def test_idle_alert_returns_when_the_problem_comes_back():
     keys = run(
         fresh(),
         snap(10, idle=idle(13)),
@@ -121,9 +146,6 @@ def test_idle_alert_returns_when_the_problem_comes_back():
 
 
 def test_idle_cooldown_escalates_while_the_problem_persists():
-    def idle(n):
-        return {"workers": n, "military": 0}
-
     keys = run(fresh(), *(snap(t, idle=idle(13), popCap=200) for t in range(0, 1201, 60)))
     assert sum(k == ["idle"] for k in keys) <= 4  # 180 s, 360 s, 720 s, then quiet
 
@@ -140,9 +162,6 @@ def test_idle_cooldown_escalates_while_the_problem_persists():
 
 
 def test_idle_recurrence_after_a_resolve_restarts_the_cooldown_ladder():
-    def idle(n):
-        return {"workers": n, "military": 0}
-
     keys = run(
         fresh(),
         *(snap(t, idle=idle(4)) for t in range(0, 1201, 60)),  # 20 min: the ladder reaches 720 s
@@ -156,9 +175,6 @@ def test_idle_recurrence_after_a_resolve_restarts_the_cooldown_ladder():
 
 
 def test_idle_jump_restarts_the_cooldown_ladder():
-    def idle(n):
-        return {"workers": n, "military": 0}
-
     keys = run(
         fresh(),
         *(snap(t, idle=idle(4)) for t in range(0, 1201, 60)),  # 20 min: the ladder reaches 720 s
@@ -348,3 +364,27 @@ def test_soldiers_counts_the_land_army_and_nothing_else():
         "Other": 9,
     }
     assert soldiers(snap(0, own={"units": units, "buildings": {}})) == 6
+
+
+def test_idle_civic_centre_stays_quiet_while_a_raid_mutes_the_idle_nag():
+    """Muted idle workers are still idle: the trainer nag must not fill the gap."""
+    cc = {"CivCentre": 1}
+    raid = [snap(t, idleTrainers=cc, idle=idle(5), events=[attack(t, t)]) for t in (60, 62)]
+    assert "trainer" not in run(fresh(), *raid)[-1]
+
+
+def test_the_phase_alert_waits_for_the_buildings_the_game_requires():
+    """2026-12-19: ten 'city phase within our means' alerts while the game still wanted three
+    town structures; resources alone do not make the phase researchable."""
+    rich = {"food": 900, "wood": 900, "stone": 900, "metal": 900}
+    army = {"units": {"Infantry": 40}, "buildings": {"CivCentre": 1}}
+    cost = {"stone": 750, "metal": 750}
+    blocked = {
+        "name": "city",
+        "cost": cost,
+        "ready": False,
+        "needs": "Requires three Town Structures.",
+    }
+    assert run(fresh(), snap(10, res=rich, nextPhase=blocked, own=army)) == [[]]
+    allowed = {"name": "city", "cost": cost, "ready": True, "needs": ""}
+    assert run(fresh(), snap(10, res=rich, nextPhase=allowed, own=army)) == [["phase"]]

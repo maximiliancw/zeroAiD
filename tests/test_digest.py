@@ -158,3 +158,24 @@ def test_idle_buildings_are_named_only_when_there_are_any():
     assert "- Idle: 0 workers, 0 soldiers\n" in render([snap(0)])
     report = render([snap(0, idleTrainers={"CivCentre": 1, "Barracks": 2})])
     assert "- Idle: 0 workers, 0 soldiers; idle buildings: barracks 2, civic center 1" in report
+
+
+def test_report_says_why_the_next_phase_is_not_yet_allowed():
+    nxt = {
+        "name": "city",
+        "cost": {"stone": 750},
+        "ready": False,
+        "needs": "Requires three Town Structures.",
+    }
+    report = render([snap(10, nextPhase=nxt)])
+    assert (
+        "- Next phase: city (costs stone 750; not yet allowed: Requires three Town Structures.)"
+        in report
+    )
+    assert "not yet allowed" not in render(
+        [snap(10, nextPhase={"name": "city", "cost": {"stone": 750}})]
+    )
+    # The game also answers "not ready" while the phase itself is researched: no suffix then.
+    assert "not yet allowed" not in render(
+        [snap(10, nextPhase=nxt, researching=["phase_city_cart"])]
+    )

@@ -124,7 +124,14 @@ def render(
     ]
     if nxt := s.get("nextPhase"):
         cost = ", ".join(f"{k} {v}" for k, v in nxt["cost"].items())
-        lines.append(f"- Next phase: {nxt['name']} (costs {cost})")
+        # The game also answers "not ready" while the phase itself is being researched.
+        researching = any(r.startswith("phase_") for r in s.get("researching", []))
+        blocked = (
+            ""
+            if nxt.get("ready", True) or researching
+            else f"; not yet allowed: {nxt.get('needs') or 'requirements unmet'}"
+        )
+        lines.append(f"- Next phase: {nxt['name']} (costs {cost}{blocked})")
     lines.append("## Visible enemies near our buildings")
     lines += [
         f"- Player {t['owner']}: {t['count']} units ({_counts(t['classes'])}),"

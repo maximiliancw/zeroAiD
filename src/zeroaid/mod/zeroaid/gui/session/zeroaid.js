@@ -128,8 +128,11 @@ function zeroAiDNextPhase(own, me)
 			const data = GetTechnologyData(tech, me.civ);
 			if (!data)
 				continue;
+			// Resources are not the only gate: the city phase wants three town structures first,
+			// and the game's own research button asks the same question (selection_panels.js).
+			const ready = Engine.GuiInterfaceCall("CheckTechnologyRequirements", { "tech": tech, "player": g_ViewedPlayer });
 			// ponytail: ignores researcher cost multipliers; read techCostMultiplier if civs differ visibly.
-			return { "name": next, "cost": zeroAiDCost(data.cost) };
+			return { "name": next, "cost": zeroAiDCost(data.cost), "ready": !!ready, "needs": ready ? "" : (data.requirementsTooltip || "") };
 		}
 	return null;
 }

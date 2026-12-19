@@ -67,7 +67,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
  "own":{"units":{"Infantry":20,"Cavalry":4,"Civilian":24},"buildings":{"House":7,"Barracks":1}},
  "foundations":{"House":1},"researching":["phase_city_athen"],
  "options":{"build":["House","Barracks"],"train":["Hoplite"]},
- "nextPhase":{"name":"city","cost":{"stone":750,"metal":750}},
+ "nextPhase":{"name":"city","cost":{"stone":750,"metal":750},"ready":false,"needs":"Requires three Town Structures."},
  "threats":[{"owner":2,"count":14,"classes":{"Cavalry":10,"Infantry":4},"near":"CivCentre","dist":40}],
  "events":[{"seq":7,"time":430.0,"type":"attack","target":"House","attacker":2}],
  "adviceSeq":16,"buildMs":4}

@@ -34,7 +34,8 @@ resource to gather for it. Options without a cost are always fine.
 - Buildings under construction already count: do not advise building them again.
 - Petra attacks whether or not we have aged: {pace.attacks()}. Never advise holding back \
 soldiers, a barracks or a batch of units to save resources for a phase advance. Recommend the \
-phase only once we already field {pace.FIRST_WAVE[0]} or more soldiers.
+phase only once we already field {pace.FIRST_WAVE[0]} or more soldiers, and never while the report \
+marks it "not yet allowed": then name what it still requires.
 - The recent conversation is what the player and you said a moment ago; trust it over the \
 report when the report lags behind.
 - Give one recommendation and its reason in one sentence; when a tip or an answer is about \

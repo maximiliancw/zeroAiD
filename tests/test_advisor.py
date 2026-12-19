@@ -257,3 +257,7 @@ def test_a_tip_in_flight_across_reset_does_not_write_the_old_plan(tmp_path):
     assert adv.tip("# r", 1.0) is None  # the new match must not hear the old one's tip
     assert adv.plan is None and not adv.recent
     assert logged(tmp_path)[-1]["stale"] is True
+
+
+def test_the_prompt_forbids_the_phase_while_the_report_marks_it_blocked():
+    assert 'never while the report marks it "not yet allowed"' in SYSTEM

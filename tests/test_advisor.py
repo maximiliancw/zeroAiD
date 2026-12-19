@@ -211,3 +211,49 @@ def test_the_prompt_forbids_trading_the_army_for_a_phase_advance():
     assert f"field {pace.FIRST_WAVE[0]} or more soldiers" in SYSTEM
     # The wave comes from the AI's own numbers, so the prompt and the digest cannot disagree.
     assert f"{pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units" in SYSTEM
+
+
+def test_tip_keeps_the_plan_line_out_of_speech_and_in_the_next_prompt(tmp_path):
+    adv, fake = advisor(
+        tmp_path, content="Build a barracks now.\nPLAN: town phase | by 12:00 | barracks; 10 women"
+    )
+    assert adv.tip("# r", 1.0) == "Build a barracks now."
+    assert adv.plan == "town phase | by 12:00 | barracks; 10 women"
+    assert "PLAN" in fake.calls[0]["messages"][1]["content"]  # the tip request asks for it
+    assert "## Plan" not in fake.calls[0]["messages"][1]["content"]  # no plan, no block
+    list(adv.answer("What now?", "# r", 2.0))
+    assert (
+        "## Plan\ntown phase | by 12:00 | barracks; 10 women"
+        in (fake.calls[1]["messages"][1]["content"])
+    )
+    assert logged(tmp_path)[0]["plan"] == "town phase | by 12:00 | barracks; 10 women"
+
+
+def test_tip_none_still_updates_the_plan_and_a_missing_line_keeps_it(tmp_path):
+    adv, fake = advisor(tmp_path, content="NONE\nPLAN: rams | by 16:00 | workshop")
+    assert adv.tip("# r", 1.0) is None
+    assert adv.plan == "rams | by 16:00 | workshop"
+    fake.content = "Scout the north."  # no PLAN line: the plan stays
+    assert adv.tip("# r", 2.0) == "Scout the north."
+    assert adv.plan == "rams | by 16:00 | workshop"
+    fake.content = "Keep going.\nPLAN:"  # an empty line keeps it too
+    assert adv.tip("# r", 3.0) == "Keep going."
+    assert adv.plan == "rams | by 16:00 | workshop"
+    assert [e.get("raw") for e in logged(tmp_path)] == [None, "Scout the north.", None]
+
+
+def test_plan_on_the_same_line_stays_out_of_speech_and_the_last_plan_wins(tmp_path):
+    adv, _ = advisor(
+        tmp_path, content="Build a barracks. PLAN: a | by 1:00 | b\nPLAN: c | by 2:00 | d"
+    )
+    assert adv.tip("# r", 1.0) == "Build a barracks."
+    assert adv.plan == "c | by 2:00 | d"
+
+
+def test_a_tip_in_flight_across_reset_does_not_write_the_old_plan(tmp_path):
+    adv, fake = advisor(tmp_path, content="Go.\nPLAN: old | by 1:00 | x")
+    create = fake.create
+    fake.create = lambda **kw: (adv.reset(), create(**kw))[1]
+    assert adv.tip("# r", 1.0) is None  # the new match must not hear the old one's tip
+    assert adv.plan is None and not adv.recent
+    assert logged(tmp_path)[-1]["stale"] is True

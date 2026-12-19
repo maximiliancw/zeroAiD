@@ -21,6 +21,10 @@ class FakeAdvisor:
         self.fail, self.tips, self.recent = fail, 0, []
         self.reports = []
 
+    def reset(self):
+        self.recent.clear()
+        self.plan = None
+
     def tip(self, report, game_time):
         if self.fail:
             raise RuntimeError("down")
@@ -211,7 +215,9 @@ def test_new_match_resets_alerts(tmp_path):
     r = runner(tmp_path, FakeAdvisor())
     attack = {"seq": 1, "time": 5.0, "type": "attack", "target": "House", "attacker": 2}
     feed(r, snap(5, events=[attack]))
+    r.advisor.plan = "town phase | by 12:00 | barracks"
     feed(r, snap(6, match=2, events=[attack]))
+    assert r.advisor.plan is None
     assert [kind for kind, _ in chat(r)] == ["alert"]
     assert r.bridge.history[-1]["match"] == 2
     assert len(r.alerts._last) == 1

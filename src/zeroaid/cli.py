@@ -115,7 +115,7 @@ class Runner:
             self.match = snap.get("match")
             self.alerts = Alerts(self.cfg.alerts)
             self.recent.clear()
-            self.advisor.recent.clear()
+            self.advisor.reset()
             self.next_tip = snap["time"] + self.cfg.tip_seconds
             self.last_alert_time = -math.inf
             self.tip_sig = None

@@ -22,14 +22,14 @@ MODES: dict[str, ModeSpec] = {
         tip_interval=180.0,
         answer_rule="Answer in at most three short sentences of plain spoken English, without"
         " lists or markdown.",
-        tip_request="Give one tip for the next few minutes, or reply with exactly NONE if nothing"
+        tip_request="Give one tip for the next few minutes, or reply with NONE if nothing"
         " important needs saying. Prefer NONE. Do not repeat alerts already given.",
     ),
     "coach": ModeSpec(
         tip_interval=90.0,
         answer_rule="Answer in at most three short sentences of plain spoken English, without"
         " lists or markdown. Always name the next concrete step.",
-        tip_request="Give the next step toward the goal in one tip, or reply with exactly NONE"
+        tip_request="Give the next step toward the goal in one tip, or reply with NONE"
         " only if the player is already doing it. Do not repeat alerts already given.",
     ),
     "teacher": ModeSpec(
@@ -37,7 +37,7 @@ MODES: dict[str, ModeSpec] = {
         answer_rule="Answer in at most four short sentences of plain spoken English, without"
         " lists or markdown. Explain why it matters, not just what to do.",
         tip_request="Give one tip for the next few minutes and say why it matters, or reply with"
-        " exactly NONE if nothing important needs saying. Do not repeat alerts already given.",
+        " NONE if nothing important needs saying. Do not repeat alerts already given.",
     ),
 }
 

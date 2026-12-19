@@ -48,7 +48,16 @@ BRIEF_REQUEST = (
     "concrete effect over a bonus's prose. Pick the ones that matter, do not list them all, and "
     "give this one brief instead of a recommendation."
 )
+PLAN_REQUEST = (
+    " Judge our progress against the plan above, if any, then end your reply with one line"
+    " `PLAN: <goal> | by <m:ss> | <step>; <step>; <step>` (at most three steps): the current plan"
+    " revised by the report and the recent conversation, or repeated if it still holds. A goal"
+    " outlives a tip: keep it and its deadline until it is reached, missed, or the situation"
+    " changed, and set a deadline at least five minutes ahead. A NONE reply ends with the PLAN"
+    " line too."
+)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+PLAN_LINE = re.compile(r"\bPLAN:[ \t]*(.*)$", re.MULTILINE)
 
 
 def visible(text: str) -> str:
@@ -95,11 +104,23 @@ class Advisor:
         )
         self.log_path = log_path
         self.recent: deque[str] = deque(maxlen=8)  # ponytail: last 8 lines, summarize if longer
+        self.plan: str | None = None  # "goal | by m:ss | steps", the tip reply's PLAN line
+        self._match = 0  # bumped by reset(): a tip still in flight must not write the old plan
+
+    def reset(self) -> None:
+        """Forget the match: the conversation and the plan."""
+        self._match += 1
+        self.recent.clear()
+        self.plan = None
 
     def _messages(self, digest: str, request: str) -> list[ChatCompletionMessageParam]:
+        plan = f"## Plan\n{self.plan}\n" if self.plan else ""
         return [
             {"role": "system", "content": f"{SYSTEM}\n{self.spec.answer_rule}"},
-            {"role": "user", "content": f"{digest}\n\n{self._recent()}{request}"},
+            {
+                "role": "user",
+                "content": f"{digest}\n{plan}\n{self._recent()}{request}",
+            },
         ]
 
     def _recent(self) -> str:
@@ -146,13 +167,24 @@ class Advisor:
         self._log("answer", game_time, start, question=question, text=" ".join(spoken))
 
     def tip(self, digest: str, game_time: float) -> str | None:
-        start = time.monotonic()
-        text, usage = self._complete(digest, self.spec.tip_request)
+        start, match = time.monotonic(), self._match
+        text, usage = self._complete(digest, self.spec.tip_request + PLAN_REQUEST)
+        # The PLAN line is parsed instead of response_format JSON: it works with thinking on
+        # and with any OpenAI-style server. A reply without it keeps the previous plan.
+        reply = text
+        lines = PLAN_LINE.findall(text)
+        text = PLAN_LINE.sub("", text).strip()
+        if match != self._match:  # the match ended while we thought: nothing of this is news
+            self._log("tip", game_time, start, text=None, none=True, stale=True, **usage)
+            return None
+        if lines and (plan := lines[-1].strip()):
+            self.plan = plan
         # ponytail: a tip starting with "None" is dropped; use a structured reply if seen.
         tip = None if not text or text.upper().startswith("NONE") else text
         if tip:
             self.recent.append(f"[{mmss(game_time)}] You (tip): {tip}")
-        self._log("tip", game_time, start, text=tip, none=tip is None, **usage)
+        fields = {"plan": self.plan} if lines else {"plan": self.plan, "raw": reply}
+        self._log("tip", game_time, start, text=tip, none=tip is None, **fields, **usage)
         return tip
 
     def brief(self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float) -> str:

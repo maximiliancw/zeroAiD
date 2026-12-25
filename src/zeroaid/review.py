@@ -140,10 +140,11 @@ class Review:
         self._next = 0.0
 
     def add(self, snap: dict) -> None:
-        if snap.get("match") != self.match:
+        match = int(snap["match"])  # it names files: only a number may
+        if match != self.match:
             self.finish()  # the previous match ended
             self._recover()  # and a match whose advisor was killed before its review
-            self.match = snap.get("match")
+            self.match = match
             # A restart mid-match keeps the 30 s grid: no sample repeats or goes backwards.
             self._next = (self._last_time() or -SAMPLE_EVERY) + SAMPLE_EVERY
         if snap["time"] >= self._next:

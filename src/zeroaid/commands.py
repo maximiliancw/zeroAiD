@@ -22,7 +22,16 @@ log = logging.getLogger(__name__)
 
 TURN_MS = 200.0  # commands.txt: "turn N 200"
 TOLERANCE = 120.0  # seconds between the mod's match id and the replay's own timestamp
-ARMY = ("walk", "attack", "attack-move", "patrol", "guard", "formation")
+ARMY = (
+    "walk",
+    "walk-custom",
+    "attack",
+    "attack-walk",
+    "attack-walk-custom",
+    "patrol",
+    "guard",
+    "formation",
+)
 HISTORY = 10  # matches the trend compares against
 
 
@@ -156,12 +165,12 @@ def _longest_gap(gathers: Sequence[float], seconds: float) -> float:
 def analyse(commands: Sequence[Command], seconds: float) -> Stats:
     """The stats for a match that lasted `seconds` of game time."""
     gathers = [c.time for c in commands if c.type == "gather"]
-    army = [c.time for c in commands if c.type in ARMY]
+    army = [c for c in commands if c.type in ARMY]
     rearm: list[float] = []
     for moved in army:
-        back = next((g for g in gathers if g > moved), None)
+        back = next((g for g in gathers if g > moved.time), None)
         if back is not None:
-            rearm.append(back - moved)
+            rearm.append(back - moved.time)
     trains = [c for c in commands if c.type == "train"]
     by_type: dict[str, int] = {}
     for command in commands:
@@ -175,7 +184,7 @@ def analyse(commands: Sequence[Command], seconds: float) -> Stats:
         trains=len(trains),
         batched=sum(1 for c in trains if c.count > 1),
         army=len(army),
-        attacks=sum(1 for c in commands if c.type.startswith("attack")),
+        attacks=sum(1 for c in army if c.type.startswith("attack")),
         rallypoints=sum(1 for c in commands if c.type == "set-rallypoint"),
         longest_gather_gap=_longest_gap(gathers, seconds),
         rearm=statistics.median(rearm) if rearm else None,

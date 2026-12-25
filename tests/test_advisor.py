@@ -225,6 +225,20 @@ def test_the_prompt_turns_the_shadow_line_into_tips():
     assert "closes one of those gaps" in SYSTEM and "never retreat" in SYSTEM
 
 
+def test_none_is_a_whole_reply_in_any_markdown_and_a_tip_may_start_with_none(tmp_path):
+    for reply in ("**NONE**", '"NONE"', "`none`"):
+        assert advisor(tmp_path, content=reply)[0].tip("# r", 1.0) is None
+    for reply in ("None of the barracks is training, queue spearmen.", "Nonetheless, build."):
+        assert advisor(tmp_path, content=reply)[0].tip("# r", 1.0) == reply
+
+
+def test_a_decorated_plan_line_is_stored_clean_and_leaves_speech_whole(tmp_path):
+    for plan_line in ("**PLAN:** town | by 9:00 | a; b", "`PLAN: town | by 9:00 | a; b`"):
+        adv, _ = advisor(tmp_path, content=f"Build a house.\n{plan_line}")
+        assert adv.tip("# r", 1.0) == "Build a house."
+        assert adv.plan == "town | by 9:00 | a; b"
+
+
 def test_tip_keeps_the_plan_line_out_of_speech_and_in_the_next_prompt(tmp_path):
     adv, fake = advisor(
         tmp_path, content="Build a barracks now.\nPLAN: town phase | by 12:00 | barracks; 10 women"

@@ -40,6 +40,13 @@ def test_the_habits_that_cost_the_most_commands(tmp_path):
     assert stats.rallypoints == 1
 
 
+def test_the_modern_army_command_names_count_as_army():
+    names = ("walk-custom", "attack-walk", "attack-walk-custom", "attack-request", "gather")
+    cmds = [commands.Command(i, name, frozenset({1}), False, 1) for i, name in enumerate(names)]
+    stats = commands.analyse(cmds, 10.0)
+    assert (stats.army, stats.attacks) == (3, 2), "attack-request is no army move"
+
+
 def test_the_gap_from_an_army_move_to_the_next_gather_order(tmp_path):
     path = write_replay(tmp_path, "2026-12-10_0001")
     parsed, seconds = commands.parse(path / "commands.txt")

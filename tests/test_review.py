@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from snapshots import snap
 
 from zeroaid import pace
@@ -31,6 +32,16 @@ def test_review_samples_every_thirty_game_seconds(tmp_path):
         r.add(snap(t, pop=t // 10))
     assert [s["time"] for s in samples(tmp_path)] == [0, 30, 60]
     assert [s["pop"] for s in samples(tmp_path)] == [0, 3, 6]
+
+
+def test_a_match_id_that_is_not_a_number_never_reaches_a_path(tmp_path):
+    r = Review(tmp_path / "reviews")
+    for bad in ("../../x", "/tmp/x", None):
+        with pytest.raises((TypeError, ValueError)):
+            r.add(snap(0, match=bad))
+    assert not (tmp_path / "reviews").exists() and not (tmp_path / "x.jsonl").exists()
+    r.add(snap(0, match="7"))  # a numeric string is coerced
+    assert (tmp_path / "reviews/7.jsonl").is_file()
 
 
 def test_review_samples_replay_the_shadow(tmp_path):

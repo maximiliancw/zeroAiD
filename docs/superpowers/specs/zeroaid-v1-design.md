@@ -56,17 +56,18 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 
 ### File contract (version 1)
 
-Both files carry `"v": 1`. The program writes via temp file + rename.
+`advice.json` and `talk.json` carry `"v": 1`; `state.json` carries `"v": 3` (the program also reads v1 and v2: v2 added option costs and `gathered`, v3 the `oneOff` options). The program writes via temp file + rename.
 
 `state.json` (mod → program):
 
 ```json
-{"v":1,"seq":412,"time":431.2,"match":1763250000000,"player":1,"civ":"athen",
+{"v":3,"seq":412,"time":431.2,"match":1763250000000,"player":1,"civ":"athen",
  "phase":"town","res":{"food":420,"wood":95,"stone":300,"metal":120},
- "pop":48,"popCap":50,"popMax":300,"idle":{"workers":3,"military":0},
+ "gathered":{"food":2400,"wood":1800,"stone":300,"metal":120,"vegetarianFood":600},
+ "pop":48,"popCap":50,"popMax":300,"idle":{"workers":3,"military":0},"idleTrainers":{"CivCentre":1},
  "own":{"units":{"Infantry":20,"Cavalry":4,"Civilian":24},"buildings":{"House":7,"Barracks":1}},
  "foundations":{"House":1},"researching":["phase_city_athen"],
- "options":{"build":["House","Barracks"],"train":["Hoplite"]},
+ "options":{"build":{"House":{"wood":150},"Barracks":{"wood":200,"stone":100}},"train":{"Hoplite":{"food":50,"wood":50}},"oneOff":["Wonder"]},
  "nextPhase":{"name":"city","cost":{"stone":750,"metal":750},"ready":false,"needs":"Requires three Town Structures."},
  "threats":[{"owner":2,"count":14,"classes":{"Cavalry":10,"Infantry":4},"near":"CivCentre","dist":40}],
  "enemies":[{"player":2,"ai":"petra","difficulty":3,"behavior":"random"}],
@@ -75,8 +76,10 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 ```
 
 - `match` is the wall-clock timestamp (ms) taken when the session scripts load; a new value resets program state.
-- `options` is refreshed on phase change and on new building types: `build` from `GetAllBuildableEntities` over own builders, `train` from own entities' `trainer.entities`, both as generic names via `GetTemplateData`. `researching` lists started technologies (`GetStartedResearch`). `nextPhase` is the next phase technology offered by own buildings, with its resource cost. `adviceSeq` is the last advice line shown; `buildMs` the snapshot cost. With `zeroaid.debug` set, the mod adds `dropped: {fogged, hidden}` counts of enemy units it filtered out.
-- `threats` groups currently visible enemy units by the nearest own building.
+- `options` is refreshed on phase change, on new building types and when started research changes: `build` from `GetAllBuildableEntities` over own builders, `train` from own entities' `trainer.entities`, both as generic names via `GetTemplateData`, each mapped to its non-zero cost; `oneOff` names the options the player can own only once (heroes, wonders). `researching` lists started technologies (`GetStartedResearch`). `nextPhase` is the next phase technology offered by own buildings, with its resource cost. `adviceSeq` is the last advice line shown; `buildMs` the snapshot cost. With `zeroaid.debug` set, the mod adds `dropped: {fogged, hidden}` counts of enemy units it filtered out.
+- `gathered` is the game's cumulative gathered totals (`statistics.resourcesGathered`); `idleTrainers` counts own finished structures with an empty production queue, by class. `civBonuses`, `civTechs` and `hotkeys` carry the civilization's bonus texts, its technologies and the player's key labels for the opening brief and for tips that name a shortcut.
+- `threats` groups currently visible enemy units within 150 m of an own finished structure by owner and by the class of the nearest structure (`near`, with `dist` to it), so one army can arrive as several groups; the program merges the groups per owner before it tests the army size.
+- `events` keeps the last 20; an `attack` event carries the `attacker`'s owner id, and the program ignores attacks by owner 0 (Gaia, e.g. wild animals biting a hunter).
 - `enemies` lists the enemy bots from the match setup (`g_InitAttributes.settings.PlayerData`): bot id, difficulty 0 (sandbox) to 5 (very hard; the game stores it as a string, so "3" and 3 both read) and behavior. The program models Petra's pace from the hardest one; without the field it assumes a medium Petra.
 
 `advice.json` (program → mod): `{"v":1,"session":1763250012.5,"match":1763250000000,"lines":[{"seq":17,"kind":"alert","text":"..."}]}`; `kind` is `alert`, `answer` or `tip`. The mod shows only lines whose `match` equals its own, and restarts its seen-`seq` counter when `session` (the program start time) changes, so a restarted program is heard and lines from an earlier match never reappear. The program keeps the last 10 lines.
@@ -89,7 +92,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 |---|---|
 | `cli.py` | `zeroaid run`, `install`, `uninstall`, `status`, `check`, `install-mod`, `record` |
 | `service.py` | Login-service files per OS, enabling the mod in the game's `user.cfg`, single-instance lock |
-| `config.py` | TOML config (pydantic): LLM, STT, TTS endpoints (`base_url`, `model`, `api_key_env`, `reasoning`), voice on/off, tip interval, alert thresholds; OS-specific 0 A.D. user data path |
+| `config.py` | TOML config (pydantic, unknown keys rejected): LLM, STT, TTS endpoints (`base_url`, `model`, `api_key_env`, `api_key_keychain` read once per item with a 10 s timeout, `reasoning`), voice on/off, mode, tip interval, alert thresholds; OS-specific 0 A.D. user data path |
 | `bridge.py` | Poll `state.json`, keep the last N snapshots, write `advice.json` atomically, detect stale/paused game and match changes |
 | `alerts.py` | Rule functions over snapshot history, each with a cooldown; templated text with 2–3 variants |
 | `digest.py` | Snapshot history → compact Markdown (current state, 3-minute trends, recent alerts, options) |
@@ -100,12 +103,15 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 
 | Rule | Trigger | Cooldown |
 |---|---|---|
-| Under attack | `attack` event, grouped per target class | 30 s |
-| Enemy army sighted | new threat group of ≥5 units within 60 m of a building | 60 s |
-| Housing | `popCap − pop ≤ 2` and fewer than 2 houses under construction (if cheaply exportable) | 45 s |
-| Idle workers | ≥3 idle in 2 consecutive snapshots | 60 s |
-| Floating resources | any resource > 1000 for 30 s | 120 s |
-| Phase ready | next phase affordable and not being researched | 120 s |
+| Under attack | fresh `attack` event (not by attacker 0, Gaia); one alert naming the most-hit target class | 30 s |
+| Enemy army sighted | visible enemy units within 60 m of a building, summed per owner across threat groups, ≥5 units | 60 s per owner |
+| Housing | `popCap − pop ≤ 2` below the population maximum and fewer than 2 houses under construction | 120 s |
+| Idle workers | ≥3 idle in 2 consecutive snapshots, silent for 60 s after a fight; speaks at once when the count grew by ≥5 (or half), otherwise backs off | 180 s, doubling while the count stands |
+| Floating resources | any resource > 1000 for 30 s; names the priciest affordable option that spends it | 300 s |
+| Phase ready | next phase affordable, not being researched, and the army can meet the wave it invites | 120 s |
+| Income drop | income over the last 60 s at least 25% below the 120 s before, in 2 consecutive snapshots, silent for 60 s after a fight | 180 s |
+| Idle civic centre | empty queue in 2 consecutive snapshots, before the town phase, with food for a woman | 180 s |
+| Housing cap vs. Petra | from 10 min, `popCap` below Petra's town-phase population and no house under construction | 600 s |
 
 ### Advisor behaviour
 
@@ -115,7 +121,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
   - say so when something is unknown or under fog of war;
   - one recommendation with a one-clause reason.
 - Question: digest + transcribed question → at most 3 sentences, streamed to TTS per sentence.
-- Proactive tip: every 3 game minutes (configurable), skipped if the digest has not changed meaningfully or an alert covers it; the model answers one tip or `NONE` and is told to prefer `NONE`.
+- Proactive tip: every 3 game minutes (configurable), skipped if the digest has not changed meaningfully or an alert covers it; the model answers one tip or `NONE` and is told to prefer `NONE`. Only a bare `NONE` (markdown around it is fine) is silence; a reply that merely starts with it, such as "NONE, all well", is spoken.
 - Plain text only: no structured output or tool calls, for compatibility with small local servers.
 - README recommends models (a small fast cloud model; local ≤8B-class for 16 GB machines); nothing is hard-coded.
 
@@ -149,7 +155,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 | `state.json` missing or stale > 10 s | Program reports "waiting for a match" until the first snapshot, then "no game updates for 10 s: paused, in a menu, or closed" (the mod writes only while the simulation runs) |
 | LLM/STT/TTS error or timeout (LLM 15 s, audio 10 s) | Logged at most once per minute; alerts still go to chat; "advisor unavailable" spoken once |
 | Multiplayer | Mod exports nothing and shows one local chat line |
-| Bad config | `zeroaid check` tests each endpoint and the mods folder, reporting pass/fail per item |
+| Bad config | Unknown keys and invalid values are rejected; `zeroaid check` prints `FAIL` for an invalid file, otherwise tests each endpoint and the mods folder, reporting pass/fail per item |
 | Second `zeroaid run` while one is active | Exits with "zeroaid is already running" (a held localhost port is the lock) |
 | `zeroaid install` while 0 A.D. runs | Refuses, because the game may overwrite `user.cfg` |
 | Talk key held but release lost | Recording stops after 15 s |

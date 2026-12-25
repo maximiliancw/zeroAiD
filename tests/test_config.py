@@ -71,6 +71,28 @@ def test_api_key_from_keychain_wins_over_env(monkeypatch):
     assert calls == [["security", "find-generic-password", "-s", "svc", "-w"]]
 
 
+def test_an_unknown_key_is_an_error_not_a_no_op():
+    with pytest.raises(ValidationError, match="ask_mode"):
+        Config.model_validate({"voice": False, "llm": LLM, "ask_mode": True})
+    with pytest.raises(ValidationError, match="mode"):  # a top-level key under [llm]
+        Config.model_validate({"voice": False, "llm": LLM | {"mode": "coach"}})
+    with pytest.raises(ValidationError, match="idle_mn"):
+        Config.model_validate({"voice": False, "llm": LLM, "alerts": {"idle_mn": 1}})
+
+
+def test_the_keychain_is_read_once_per_item_with_a_timeout(monkeypatch):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(kw["timeout"])
+        return subprocess.CompletedProcess(cmd, 0, stdout="sk\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    cfg = Config.model_validate({"voice": False, "llm": LLM | {"api_key_keychain": "once"}})
+    assert [cfg.llm.api_key(), cfg.llm.api_key()] == ["sk", "sk"]
+    assert len(calls) == 1 and calls[0] > 0
+
+
 def test_exchange_dir_honours_game_dir_override(tmp_path):
     cfg = Config.model_validate({"voice": False, "game_dir": str(tmp_path), "llm": LLM})
     assert cfg.exchange_dir() == tmp_path / "mods/user/moddata/zeroaid"

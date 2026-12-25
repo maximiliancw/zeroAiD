@@ -199,14 +199,29 @@ class Alerts:
         self._event_seq = max([self._event_seq, *(e["seq"] for e in events)])
         # Older events are history (e.g. after a program restart), not news.
         recent = [e for e in events if now - e.get("time", now) <= EVENT_FRESH]
-        hits = Counter(e.get("target", "Unit") for e in recent if e.get("type") == "attack")
+        # Gaia (owner 0, wild animals) biting a hunter is no enemy strike.
+        hits = Counter(
+            e.get("target", "Unit")
+            for e in recent
+            if e.get("type") == "attack" and e.get("attacker") != 0
+        )
         # One siege hits walls, fields and soldiers alike: one alert per cooldown, not per class.
         if hits:
             main = max(sorted(hits), key=hits.__getitem__)  # the most-hit class, ties alphabetical
             yield "attack", c.attack_cooldown, "attack", {"target": target_label(main)}
 
+        # The mod groups by owner and nearest structure class, so one army arrives in pieces.
+        armies: dict[int, dict] = {}
         for t in snap.get("threats", []):
-            if t["count"] >= c.army_min_units and t["dist"] <= c.army_max_dist:
+            if t["dist"] > c.army_max_dist:
+                continue
+            a = armies.setdefault(t["owner"], {**t, "count": 0, "classes": Counter()})
+            a["count"] += t["count"]
+            a["classes"].update(t["classes"])
+            if t["dist"] < a["dist"]:  # the nearest piece names the army's place
+                a["near"], a["dist"] = t["near"], t["dist"]
+        for t in armies.values():
+            if t["count"] >= c.army_min_units:
                 main = max(t["classes"], key=t["classes"].get)
                 fields = {"count": t["count"], "main": label(main), "near": label(t["near"])}
                 yield f"army:{t['owner']}", c.army_cooldown, "army", fields

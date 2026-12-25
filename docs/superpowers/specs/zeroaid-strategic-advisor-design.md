@@ -39,7 +39,7 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
   name to its cost, e.g. `{"Barracks": {"wood": 200, "stone": 100}}`. Costs come from the
   `GetTemplateData` call the mod already makes for names, refreshed under the existing rule
   (phase change or new building type). Only resources with a non-zero cost are listed.
-- New field `seen`: counts of enemy units visible right now anywhere on the map, by player and
+- New field `seen` (not implemented in v1): counts of enemy units visible right now anywhere on the map, by player and
   class, e.g. `{"2": {"Cavalry": 12, "Infantry": 30}}`. Built in the existing enemy loop
   before the distance filter, with the same `visibility === "visible"` check. Threat groups
   stay unchanged.
@@ -47,7 +47,7 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
 
 ### 2. Enemy memory and game report
 
-- **Enemy memory:** per enemy player and class, the largest count seen and the game time last
+- **Enemy memory (not implemented in v1; the mod exports no `seen` field and Python keeps no memory):** per enemy player and class, the largest count seen and the game time last
   seen. Reset on a new match. The report shows e.g. "player 2: up to 12 Cavalry, last seen
   1:30 ago". Nothing is inferred about fogged units.
 - **Options with costs:** each option is listed with its cost and either `affordable` or what
@@ -128,7 +128,7 @@ One runnable check per part, offline, from recorded snapshots:
 
 1. Mod export: a v2 snapshot recorded with `zeroaid record` as a fixture; fog fairness stays
    covered by the existing debug-flag check.
-2. Enemy memory: largest count and last-seen time across snapshots; reset on a new match.
+2. Enemy memory (not implemented in v1): largest count and last-seen time across snapshots; reset on a new match.
 3. Report: `affordable` versus `need X`; concrete resource alert; v1 fallback.
 4. Plan: a `PLAN:` line updates the plan; a reply without one keeps it.
 5. Modes: keyword matching and tip interval per mode.
@@ -141,7 +141,7 @@ Five merge requests, each playable on its own:
 
 1. **Costs:** option costs in the mod, affordability in the report, concrete resource alert.
    **1b. Economy growth:** `gathered` in the mod, income line in the report, slowdown alert.
-2. **Enemy memory:** `seen` in the mod, memory in Python, report block.
+2. **Enemy memory (not implemented in v1):** `seen` in the mod, memory in Python, report block.
 3. **Plan:** structured tip reply, plan in the report.
 4. **Modes:** config, spoken choice at match start, prompt and interval per mode.
 

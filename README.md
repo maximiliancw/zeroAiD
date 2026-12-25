@@ -90,10 +90,20 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 
 Other keys: `mode` (`"advisor"` default, `"coach"` or `"teacher"`), `tip_interval` in game
-seconds (default: the mode's pace, 180 for advisor and teacher, 90 for coach), `game_dir` if
-0 A.D. keeps its user data elsewhere, and `[alerts]` thresholds (see `src/zeroaid/config.py`).
+seconds (optional; it overrides the mode's pace, which is 180 for advisor and teacher and 90 for
+coach), `game_dir` if 0 A.D. keeps its user data elsewhere, and `[alerts]` thresholds: the
+fields of `AlertConfig` in `src/zeroaid/config.py` (cooldowns, `army_min_units`,
+`army_max_dist`, `idle_min`, `float_threshold`, ...), each with its default.
 Each endpoint can name its key variable with `api_key_env`, or on macOS a keychain entry with
-`api_key_keychain` (created with `security add-generic-password -s <name> -w`).
+`api_key_keychain` (created with `security add-generic-password -s <name> -w`). The keychain is
+read once per entry and then remembered, and a read that takes longer than 10 s fails.
+
+An unknown key (a typo, or a key under the wrong table header) is an error, not ignored:
+`zeroaid check` prints `FAIL` and the offending key, and `zeroaid run` refuses to start.
+
+`--config <file>` makes every command use that file instead of the default. The reviews
+(`reviews/`), the advisor log (`advisor.jsonl`) and the hub all live beside the config file in
+use, so a second config keeps its own history.
 
 Models with about 8B parameters or fewer suit 16 GB machines.
 
@@ -107,7 +117,7 @@ answers and `"high"` for tips, which nobody waits for. Leave them out for other 
 
 ## Privacy
 
-Questions, answers and timings are logged to `advisor.jsonl` next to the config file and never
+Questions, answers and timings are logged to `advisor.jsonl` next to the config file in use and never
 leave your machine, except as requests to the endpoints you configure.
 
 ## Development

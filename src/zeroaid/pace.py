@@ -41,6 +41,7 @@ SUPPORT_ALPHA = 0.85  # headquarters.js:471: how fast the women quota fills at t
 # Units that gather or build. Champion cavalry falls under Cavalry in the mod's class list, so this
 # counts a few fighters as workers; Petra's own count is of its units' roles, which we cannot see.
 WORKER_CLASSES = ("FemaleCitizen", "Civilian", "Worker", "Trader", "Infantry", "Cavalry")
+SUPPORT_CLASSES = ("FemaleCitizen", "Civilian")  # 0 A.D. 0.28 renamed the women
 # The classes that fight on land. Ships are keyed "Ship" and left out on purpose: Petra's
 # first wave is a land wave, and a harbour full of warships does not defend the civic centre.
 MILITARY_CLASSES = ("Infantry", "Cavalry", "Champion", "Siege", "Hero", "Elephant")
@@ -288,7 +289,7 @@ class Petra:
         city = self.city_workers
         if phase == "town" and city and total_workers > city and not aging:
             gaps.append(f"the city phase under research (past {city} workers)")
-        women, want = units.get("FemaleCitizen", 0), self.support_target(total_workers)
+        women, want = _count(snap, SUPPORT_CLASSES), self.support_target(total_workers)
         if women > want + 5:
             gaps.append(
                 f"only {want} women among {total_workers} workers, the rest citizen soldiers who"

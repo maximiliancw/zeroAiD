@@ -15,7 +15,7 @@ def snap(t: float, **fields) -> dict:
         "popCap": 20,
         "popMax": 300,
         "idle": {"workers": 0, "military": 0},
-        "own": {"units": {"FemaleCitizen": 6, "Infantry": 4}, "buildings": {"CivCentre": 1}},
+        "own": {"units": {"Civilian": 6, "Infantry": 4}, "buildings": {"CivCentre": 1}},
         "foundations": {},
         "researching": [],
         "options": {"build": ["House"], "train": ["Hoplite"]},
@@ -37,3 +37,7 @@ def economy(until: float, rate, step: float = 2, **fields) -> list[dict]:
         total += rate(t) * step / 60
         t += step
     return out
+
+
+def attack_event(seq, time=0.0):
+    return {"seq": seq, "time": time, "type": "attack", "target": "House", "attacker": 2}

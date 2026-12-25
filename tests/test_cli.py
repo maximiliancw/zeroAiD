@@ -139,6 +139,22 @@ def test_check_reports_the_game_config_entry(tmp_path, monkeypatch, capsys):
     assert "PASS  zeroaid enabled in the game's config" in capsys.readouterr().out
 
 
+def test_check_reports_a_failing_keychain_and_an_unknown_key(tmp_path, monkeypatch, capsys):
+    cfg = write_config(tmp_path)
+    cfg.write_text(cfg.read_text() + 'api_key_keychain = "zz-missing"\n')  # lands under [llm]
+
+    def missing(cmd, **kw):
+        raise subprocess.CalledProcessError(44, cmd)
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    assert main(["--config", str(cfg), "check"]) == 1
+    assert "FAIL  LLM:" in capsys.readouterr().out
+
+    cfg.write_text(cfg.read_text() + "ask_mode = true\n")  # lands under [llm]
+    assert main(["--config", str(cfg), "check"]) == 2
+    assert "FAIL  Invalid config" in capsys.readouterr().out
+
+
 def test_run_exits_when_already_running(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(service, "LOCK_PORT", 47898)
     held = service.acquire_lock()

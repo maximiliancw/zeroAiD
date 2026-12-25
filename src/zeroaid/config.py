@@ -1,5 +1,6 @@
 """Configuration: endpoints, alert thresholds and the 0 A.D. user data folder."""
 
+import functools
 import os
 import subprocess
 import sys
@@ -9,12 +10,26 @@ from pathlib import Path
 from typing import Literal
 
 from openai import OpenAI
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from zeroaid.modes import MODES, Mode
 
 
+@functools.cache  # one keychain read per item; a failure is not cached
+def _keychain(item: str) -> str:
+    return subprocess.run(
+        ["security", "find-generic-password", "-s", item, "-w"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,  # a locked keychain must not hang the speech thread
+    ).stdout.strip()
+
+
+# An unknown key (a typo, or a key under the wrong table header) is an error, not a no-op.
 class Endpoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     base_url: str
     model: str = ""  # unused by DeepSeek's speech tools
     api: Literal["openai", "deepseek"] = (
@@ -29,12 +44,7 @@ class Endpoint(BaseModel):
 
     def api_key(self) -> str:
         if self.api_key_keychain:
-            return subprocess.run(
-                ["security", "find-generic-password", "-s", self.api_key_keychain, "-w"],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
+            return _keychain(self.api_key_keychain)
         # Local servers ignore the key, but the OpenAI client requires one.
         return os.environ.get(self.api_key_env, "none")
 
@@ -66,6 +76,8 @@ class Speech(Endpoint):
 
 
 class AlertConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     attack_cooldown: float = 30
     army_min_units: int = 5
     army_max_dist: float = 60
@@ -85,6 +97,8 @@ class AlertConfig(BaseModel):
 
 
 class Config(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     llm: Endpoint
     stt: Endpoint | None = None
     tts: Speech | None = None

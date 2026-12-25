@@ -104,7 +104,7 @@ def test_the_shadow_lists_what_petra_would_have_built_in_our_place():
         "a sentry tower (its first after six minutes)",
     ]
     assert p.shadow(snap(400, pop=30, foundations={"Barracks": 1, "Tower": 1})) == []
-    own = {"units": {"FemaleCitizen": 6, "Infantry": 4}, "buildings": {"CivCentre": 1, "Range": 1}}
+    own = {"units": {"Civilian": 6, "Infantry": 4}, "buildings": {"CivCentre": 1, "Range": 1}}
     assert p.shadow(snap(10, pop=60, own=own)) == ["a second barracks (past 55 pop)"]
     own["buildings"] |= {"Barracks": 1}
     town = snap(10, phase="town", pop=70, own=own)
@@ -123,14 +123,16 @@ def test_the_shadow_lists_what_petra_would_have_built_in_our_place():
 
 def test_the_shadow_teaches_the_worker_mix_and_the_late_game():
     p = Petra()
-    many = {"units": {"FemaleCitizen": 40, "Infantry": 10}, "buildings": {"CivCentre": 1}}
+    many = {"units": {"Civilian": 40, "Infantry": 10}, "buildings": {"CivCentre": 1}}
     [gap] = p.shadow(snap(10, own=many))
     assert gap == (
         f"only {p.support_target(50)} women among 50 workers, the rest citizen soldiers who"
         " gather and fight (we have 40)"
     )
+    old = many | {"units": {"FemaleCitizen": 40, "Infantry": 10}}
+    assert p.shadow(snap(10, own=old)) == [gap], "0 A.D. before 0.28 trained FemaleCitizen"
     big = {
-        "units": {"FemaleCitizen": 30, "Infantry": 100, "Cavalry": 30, "Trader": 1},
+        "units": {"Civilian": 30, "Infantry": 100, "Cavalry": 30, "Trader": 1},
         "buildings": {"CivCentre": 1, "Barracks": 2, "Market": 2, "Forge": 1},
     }
     late = snap(10, phase="town", pop=161, own=big)

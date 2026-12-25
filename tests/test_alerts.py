@@ -1,6 +1,7 @@
 import random
 from itertools import pairwise
 
+from snapshots import attack_event as attack
 from snapshots import economy, snap
 
 from zeroaid import pace
@@ -24,10 +25,6 @@ def run(alerts, *snaps):
 
 def idle(n):
     return {"workers": n, "military": 0}
-
-
-def attack(seq, time=0.0):
-    return {"seq": seq, "time": time, "type": "attack", "target": "House", "attacker": 2}
 
 
 def test_label():
@@ -72,6 +69,21 @@ def test_army_needs_size_and_proximity():
     assert run(fresh(), snap(10, threats=[big]), snap(20, threats=[moved])) == [["army:2"], []]
     [alert] = fresh().evaluate([snap(10, threats=[big])])
     assert "9" in alert.text and "cavalry" in alert.text and "civic center" in alert.text
+
+
+def test_gaia_bites_are_no_enemy_strike():
+    wolf = attack(1, 10) | {"attacker": 0}
+    assert run(fresh(), snap(10, events=[wolf])) == [[]]
+    assert run(fresh(), snap(10, events=[wolf, attack(2, 10)])) == [["attack"]]
+
+
+def test_one_army_split_by_nearest_structure_is_one_army():
+    """The mod keys groups by owner and nearest structure class: 4 + 4 + 4 units are 12."""
+    piece = THREAT | {"count": 4, "classes": {"Infantry": 4}, "dist": 40}
+    pieces = [piece, piece | {"near": "Field", "dist": 20}, piece | {"near": "Tower"}]
+    far = piece | {"count": 9, "dist": 90, "owner": 3}
+    [alert] = fresh().evaluate([snap(10, threats=[*pieces, far])])
+    assert alert.key == "army:2" and "12" in alert.text and "field" in alert.text
 
 
 def test_housing_margin_foundations_and_max():

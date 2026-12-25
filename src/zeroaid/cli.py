@@ -87,10 +87,9 @@ class Runner:
     ) -> None:
         self.cfg = cfg
         self.bridge = bridge or Bridge(cfg.exchange_dir())
-        log_path = config_path().parent / "advisor.jsonl"
-        self.review = review.Review(
-            reviews_dir or review.folder(config_path()), cfg.game_dir or game_dir()
-        )
+        reviews_dir = reviews_dir or review.folder(config_path())
+        log_path = reviews_dir.parent / "advisor.jsonl"  # beside the config, as the hub reads
+        self.review = review.Review(reviews_dir, cfg.game_dir or game_dir())
         self.advisor = advisor or Advisor(
             cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout, mode=cfg.mode
         )
@@ -119,7 +118,10 @@ class Runner:
         log.info("%s: %s", kind, text)
 
     def on_snapshot(self, snap: dict) -> None:
-        self.review.add(snap)
+        try:
+            self.review.add(snap)
+        except Exception as e:  # a review that cannot sample must not silence alerts and tips
+            self._warn("review sampling failed: %s", e)
         if snap.get("match") != self.match:
             self.match = snap.get("match")
             self.alerts = Alerts(self.cfg.alerts)
@@ -170,17 +172,28 @@ class Runner:
             self.say("answer", "I cannot see the game yet, Your Highness.", chat=False)
             return
         was_failing = self._failing
+        spoken = False
 
         def answer() -> bool:
+            nonlocal spoken
+            if spoken:  # a retry after a mid-stream drop would say the opening twice
+                return True
             report = digest.render(history, list(self.recent), history[-1].get("hotkeys"))
-            spoken = False
             for sentence in self.advisor.answer(question, report, history[-1]["time"]):
                 self.say("answer", sentence)
                 spoken = True
             return spoken
 
-        if not self._guard(answer, announce_failure=True, retries=1) and was_failing:
+        # False: the model said nothing visible. None: the call failed (announced once).
+        done = self._guard(answer, announce_failure=True, retries=1)
+        if done is False or (done is None and was_failing):
             self.say("answer", CANNOT_ANSWER, chat=False)
+
+    def _warn(self, msg: str, *args) -> None:
+        """Log a recurring failure at most once a minute: the loop runs every half second."""
+        if time.monotonic() - self._last_error >= 60:
+            log.warning(msg, *args)
+            self._last_error = time.monotonic()
 
     def _guard(self, fn, *args, announce_failure: bool = False, retries: int = 0):
         """Run an LLM call; on failure warn at most once a minute.
@@ -197,9 +210,7 @@ class Runner:
                 return self._guard(
                     fn, *args, announce_failure=announce_failure, retries=retries - 1
                 )
-            if time.monotonic() - self._last_error >= 60:
-                log.warning("advisor call failed: %s", e)
-                self._last_error = time.monotonic()
+            self._warn("advisor call failed: %s", e)
             if announce_failure and not self._failing:
                 self._failing = True
                 self.say("answer", UNAVAILABLE)
@@ -232,9 +243,7 @@ class Runner:
                     try:
                         self.on_snapshot(snap)
                     except Exception as e:  # one bad snapshot must not end the match
-                        if time.monotonic() - self._last_error >= 60:
-                            log.warning("snapshot %s failed: %s", snap.get("seq"), e)
-                            self._last_error = time.monotonic()
+                        self._warn("snapshot %s failed: %s", snap.get("seq"), e)
                 if (state := self.bridge.status()) != status:
                     status = state
                     if state == "stale":
@@ -288,7 +297,6 @@ def _enabled(path: Path) -> tuple[bool, str]:
 
 def check(cfg: Config) -> int:
     folder = cfg.game_dir or game_dir()
-    llm = cfg.llm.client(cfg.llm_timeout)
     results = [
         ("0 A.D. mods folder", (folder / "mods").is_dir(), str(folder / "mods")),
         (
@@ -301,7 +309,8 @@ def check(cfg: Config) -> int:
             "LLM",
             *_probe(
                 lambda: (
-                    llm.chat.completions.create(
+                    cfg.llm.client(cfg.llm_timeout)
+                    .chat.completions.create(
                         model=cfg.llm.model,
                         messages=[{"role": "user", "content": "Reply with OK."}],
                     )
@@ -313,11 +322,15 @@ def check(cfg: Config) -> int:
     ]
     if cfg.voice:
         assert cfg.stt and cfg.tts
-        voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, SpeechQueue(), print)
-        results += [
-            ("text-to-speech", *_probe(lambda: f"{len(voice.synthesize('Ready.'))} bytes")),
-            ("speech-to-text", *_probe(lambda: repr(voice.transcribe(bytes(RATE))))),
-        ]
+        try:  # building the voice reads the speech keys: a keychain failure is a FAIL line
+            voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, SpeechQueue(), print)
+        except Exception as e:
+            results.append(("voice", False, str(e)[:200]))
+        else:
+            results += [
+                ("text-to-speech", *_probe(lambda: f"{len(voice.synthesize('Ready.'))} bytes")),
+                ("speech-to-text", *_probe(lambda: repr(voice.transcribe(bytes(RATE))))),
+            ]
     for name, ok, detail in results:
         print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
     return 0 if all(ok for _, ok, _ in results) else 1
@@ -526,5 +539,5 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 0
     except ValidationError as e:
-        print(f"Invalid config {path}:\n{e}")
+        print(f"{'FAIL  ' if args.command == 'check' else ''}Invalid config {path}:\n{e}")
         return 2

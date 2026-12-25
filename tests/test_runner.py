@@ -2,7 +2,7 @@ import json
 
 from httpx2 import Request
 from openai import APITimeoutError
-from snapshots import snap
+from snapshots import attack_event, snap
 
 from zeroaid.cli import CANNOT_ANSWER, UNAVAILABLE, Runner
 from zeroaid.config import Config
@@ -79,6 +79,24 @@ class TimeoutAdvisor(FakeAdvisor):
         raise APITimeoutError(request=Request("POST", "http://llm"))
 
 
+class DroppedAdvisor(FakeAdvisor):
+    """The stream drops after its first sentence: a retry would say it twice."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def answer(self, question, report, game_time):
+        self.calls += 1
+        yield "Build houses."
+        raise APITimeoutError(request=Request("POST", "http://llm"))
+
+
+class SilentAdvisor(FakeAdvisor):
+    def answer(self, question, report, game_time):
+        return iter(())
+
+
 def runner(tmp_path, advisor, **cfg_extra):
     cfg = Config.model_validate(
         {"voice": False, "game_dir": str(tmp_path), "llm": {"base_url": "x", "model": "m"}}
@@ -153,6 +171,23 @@ def test_a_timed_out_answer_is_retried_once(tmp_path):
     assert chat(r) == [("answer", "Build houses."), ("answer", "You are capped.")]
 
 
+def test_a_stream_that_drops_midway_is_not_replayed(tmp_path):
+    advisor = DroppedAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert advisor.calls == 1, "nothing was asked twice, so nothing was said twice"
+    assert chat(r) == [("answer", "Build houses.")]
+
+
+def test_an_empty_answer_is_told_to_the_player(tmp_path):
+    r = runner(tmp_path, SilentAdvisor())
+    r.speech = SpeechQueue()
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert r.speech.get(0)[1] == CANNOT_ANSWER
+
+
 def test_a_timed_out_tip_is_not_retried(tmp_path):
     advisor = FlakyAdvisor()
     r = runner(tmp_path, advisor)
@@ -195,7 +230,7 @@ def test_tips_follow_interval_and_signature(tmp_path):
 def test_no_tip_right_after_an_alert(tmp_path):
     advisor = FakeAdvisor()
     r = runner(tmp_path, advisor)
-    attack = {"seq": 1, "time": 180.0, "type": "attack", "target": "House", "attacker": 2}
+    attack = attack_event(1, 180.0)
     feed(r, snap(0))
     feed(r, snap(180, events=[attack]))  # the tip slot is due, but the alert just spoke
     assert [kind for kind, _ in chat(r)] == ["alert"]
@@ -215,7 +250,7 @@ def test_new_match_clears_the_alert_quiet_window(tmp_path):
 
 def test_new_match_resets_alerts(tmp_path):
     r = runner(tmp_path, FakeAdvisor())
-    attack = {"seq": 1, "time": 5.0, "type": "attack", "target": "House", "attacker": 2}
+    attack = attack_event(1, 5.0)
     feed(r, snap(5, events=[attack]))
     r.advisor.plan = "town phase | by 12:00 | barracks"
     feed(r, snap(6, match=2, events=[attack]))
@@ -348,6 +383,18 @@ def test_loop_writes_the_review_when_the_match_goes_stale(tmp_path):
     r.loop(idle_exit=0.2)
     text = (tmp_path / "reviews/1.md").read_text()
     assert "The population never reached Petra's 150-unit mark (40 at best)" in text
+
+
+def test_the_advisor_log_follows_the_config_in_use(tmp_path):
+    assert runner(tmp_path, None).advisor.log_path == tmp_path / "advisor.jsonl"
+
+
+def test_a_review_that_fails_does_not_silence_alerts(tmp_path, monkeypatch):
+    r = runner(tmp_path, FakeAdvisor())
+    monkeypatch.setattr(r.review, "add", lambda snap: 1 / 0)
+    attack = attack_event(1, 5.0)
+    feed(r, snap(5, events=[attack]))
+    assert [kind for kind, _ in chat(r)] == ["alert"]
 
 
 def test_coach_mode_tips_twice_as_often(tmp_path):

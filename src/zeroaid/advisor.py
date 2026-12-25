@@ -64,7 +64,10 @@ PLAN_REQUEST = (
     " wall. A NONE reply ends with the PLAN line too."
 )
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-PLAN_LINE = re.compile(r"\bPLAN:[ \t]*(.*)$", re.MULTILINE)
+# The marker line with the markdown a model wraps it in (`PLAN: ...`, **PLAN:** ...).
+# `_` is a word character: `\b` would fail after a leading `__`, so look behind instead.
+PLAN_LINE = re.compile(r"[ \t*`#>_]*(?<![A-Za-z0-9])PLAN:(.*)$", re.MULTILINE)
+NONE_REPLY = re.compile(r"[\W_]*NONE[\W_]*", re.IGNORECASE)
 
 
 def visible(text: str) -> str:
@@ -184,10 +187,10 @@ class Advisor:
         if match != self._match:  # the match ended while we thought: nothing of this is news
             self._log("tip", game_time, start, text=None, none=True, stale=True, **usage)
             return None
-        if lines and (plan := lines[-1].strip()):
+        if lines and (plan := lines[-1].strip().strip("*`_ ")):
             self.plan = plan
-        # ponytail: a tip starting with "None" is dropped; use a structured reply if seen.
-        tip = None if not text or text.upper().startswith("NONE") else text
+        # ponytail: only a bare NONE (markdown is fine) is silence; "NONE, all well" is spoken.
+        tip = None if not text or NONE_REPLY.fullmatch(text) else text
         if tip:
             self.recent.append(f"[{mmss(game_time)}] You (tip): {tip}")
         fields = {"plan": self.plan} if lines else {"plan": self.plan, "raw": reply}

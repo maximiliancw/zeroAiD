@@ -1,6 +1,6 @@
 ---
 id: zer-8sil
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-25T17:25:23Z

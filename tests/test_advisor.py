@@ -201,16 +201,20 @@ def test_the_prompt_lets_a_tip_name_a_shortcut_without_inventing_one():
 def test_the_prompt_forbids_trading_the_army_for_a_phase_advance():
     """The advisor told the player to stop training soldiers to save wood for the town phase,
     against an AI that rushes at 16:30. That advice lost the match."""
-    from zeroaid import pace
     from zeroaid.advisor import SYSTEM
 
     assert "Never advise holding back soldiers" in SYSTEM
     assert "whether or not we have aged" in SYSTEM
-    # The threshold is what makes the rule usable: without it the model reads "meet the wave"
-    # as the upper bound and never recommends the phase again.
-    assert f"field {pace.FIRST_WAVE[0]} or more soldiers" in SYSTEM
-    # The wave comes from the AI's own numbers, so the prompt and the digest cannot disagree.
-    assert f"{pace.FIRST_WAVE[0]}-{pace.FIRST_WAVE[1]} units" in SYSTEM
+    # The threshold itself is in the report's "not yet allowed" slot, computed by the same rule
+    # as the phase alert, so the prompt only has to obey that slot.
+    assert "soldiers included" in SYSTEM
+
+
+def test_the_prompt_turns_the_shadow_line_into_tips():
+    from zeroaid.advisor import SYSTEM
+
+    assert '"Petra in our place would already have" line' in SYSTEM
+    assert "closes one of those gaps" in SYSTEM and "never retreat" in SYSTEM
 
 
 def test_tip_keeps_the_plan_line_out_of_speech_and_in_the_next_prompt(tmp_path):
@@ -260,7 +264,7 @@ def test_a_tip_in_flight_across_reset_does_not_write_the_old_plan(tmp_path):
 
 
 def test_the_prompt_forbids_the_phase_while_the_report_marks_it_blocked():
-    assert 'never while the report marks it "not yet allowed"' in SYSTEM
+    assert 'Never recommend the phase while the report marks it "not yet allowed"' in SYSTEM
 
 
 def test_the_plan_request_wants_a_checkable_goal():

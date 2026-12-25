@@ -22,16 +22,6 @@ CHECKPOINTS = (300.0, 600.0)  # game seconds: the opening, compared against the 
 LOSS_WINDOW = 180.0  # game seconds: a raid's worth of population loss
 LOSS_MIN = 10  # units; a smaller fall is attrition, not a raid
 SAMPLE_KEYS = frozenset({"time", "pop", "popCap", "workers", "phase"})
-# The classes the mod emits for units that gather: the game's own g_WorkerTypes, plus the
-# citizen soldiers. Two approximations: "Cavalry" comes before "Champion" and "Hero" in the
-# mod's class list, so champion cavalry counts as workers; and every ship is keyed "Ship", so
-# fishing boats cannot be told from warships and stay out of the count.
-WORKER_CLASSES = ("FemaleCitizen", "Civilian", "Worker", "Trader", "Infantry", "Cavalry")
-
-
-def workers(snap: dict) -> int:
-    units = snap.get("own", {}).get("units", {})
-    return sum(n for cls, n in units.items() if cls in WORKER_CLASSES)
 
 
 def pop_at(samples: Sequence[dict], t: float) -> int | None:
@@ -76,15 +66,16 @@ def render(
     earlier: Sequence[Sequence[dict]] = (),
 ) -> str:
     first, last = samples[0], samples[-1]
-    pop_max = pace.pop_max(first)
-    town = pace.town_phase_pop(pop_max)
+    petra = pace.Petra.from_snapshot(first)
+    pop_max = petra.pop_max
+    town = petra.town_pop
     peak = max(samples, key=lambda s: s["pop"])
     cap = f" of a cap of {peak['popCap']}" if peak["popCap"] is not None else ""
     lines = [
         f"# Match {match} — {mmss(last['time'])}, {first.get('civ', '?')}, {last['phase']} phase",
         f"- Peak population {peak['pop']}{cap} (max {pop_max});"
         f" {last['workers']} workers at the end, {max(s['workers'] for s in samples)} at best.",
-        f"- Petra's pace: {pace.summary(pop_max)}; {pace.attacks()}.",
+        f"- {petra.label}: {petra.summary()}; attacks: {petra.attack_summary()}.",
     ]
     if checkpoints := _checkpoints(samples, earlier):
         lines.append(checkpoints)
@@ -162,10 +153,11 @@ class Review:
                     "time": snap["time"],
                     "pop": snap.get("pop", 0),
                     "popCap": snap.get("popCap"),
-                    "workers": workers(snap),
+                    "workers": pace.workers(snap),
                     "phase": snap.get("phase") or "village",
                     "civ": snap.get("civ", "?"),
                     "popMax": pace.pop_max(snap),
+                    "enemies": snap.get("enemies"),  # the bots: Petra's pace depends on them
                 }
             )
 

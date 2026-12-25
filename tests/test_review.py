@@ -3,7 +3,8 @@ import json
 from snapshots import snap
 
 from zeroaid import pace
-from zeroaid.review import Review, last, render, workers
+from zeroaid.pace import workers
+from zeroaid.review import Review, last, render
 
 
 def samples(folder, match=1):
@@ -19,7 +20,7 @@ def samples(folder, match=1):
 
 def test_workers_counts_gatherers_only():
     # Ships are keyed "Ship" (fishing boats indistinguishable from warships) and champion
-    # cavalry is keyed "Cavalry": both approximations are documented in review.py.
+    # cavalry is keyed "Cavalry": both approximations are documented in pace.py.
     units = {"FemaleCitizen": 6, "Infantry": 4, "Champion": 3, "Animal": 5, "Trader": 2}
     assert workers(snap(0, own={"units": units, "buildings": {}})) == 12
 
@@ -41,10 +42,9 @@ def test_review_names_a_population_that_never_reached_petra(tmp_path):
     assert path.name == "1.md" and path.parent == tmp_path
     assert text.startswith("# Match 1 — 20:00, athen, town phase")
     assert "Peak population 40 of a cap of 60 (max 300)" in text
-    assert "Petra's pace: 150 units before it researches town phase, 150 workers" in text
-    assert (
-        f"first barracks at 25 pop (an aggressive Petra ages at 50 pop); {pace.attacks()}." in text
-    )
+    petra = pace.Petra()
+    assert f"- {petra.label}: {petra.summary()}; attacks: {petra.attack_summary()}." in text
+    assert "researches the town phase at 150 units" in text and "first barracks past 25 pop" in text
     assert "Population at 5:00" not in text, "no sample on the grid point, no claim"
     assert "Biggest loss" not in text
     assert "The population never reached Petra's 150-unit mark (40 at best)" in text

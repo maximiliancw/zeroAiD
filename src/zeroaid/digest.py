@@ -12,6 +12,7 @@ from zeroaid.alerts import (
     one_off,
     options,
     shortfall,
+    target_label,
 )
 
 TREND_WINDOW = 180.0  # game seconds
@@ -42,7 +43,8 @@ def _counts(counts: dict[str, int]) -> str:
 def _event(e: dict) -> str:
     match e.get("type"):
         case "attack":
-            return f"attack on our {label(e.get('target', 'Unit'))} by player {e.get('attacker')}"
+            target = target_label(e.get("target", "Unit"))
+            return f"attack on our {target} by player {e.get('attacker')}"
         case "phase":
             return f"phase {e.get('phase')} {e.get('state')}"
         case "tribute":
@@ -75,14 +77,15 @@ def _income(history: Sequence[dict]) -> list[str]:
 
 
 def _pace(s: dict) -> list[str]:
-    """Petra's own pace, so the advisor can say what the player's growth costs him."""
-    pop_max = pace.pop_max(s)
-    town = pace.town_phase_pop(pop_max)
+    """Petra's own pace at this match's difficulty, and what its rules would have given it in
+    our place: the yardstick the advisor measures the player against."""
+    petra = pace.Petra.from_snapshot(s)
+    town = petra.town_pop
     lines = [
-        f"- Petra's pace: {pace.summary(pop_max)}",
+        f"- {petra.label}: {petra.summary()}",
         # Its own line, because the deadline outranks the phase: a tip that trades the army for
         # an advance loses the match, and the model has to see the wave as a deadline.
-        f"- Petra's attacks: {pace.attacks()}, whatever our phase.",
+        f"- Petra's attacks: {petra.attack_summary()}.",
     ]
     pop, cap = s.get("pop", 0), s.get("popCap") or 0
     if pop < town:
@@ -90,6 +93,12 @@ def _pace(s: dict) -> list[str]:
         if 0 < cap < town:  # a cap below the mark is the loss; a low population is just early
             line += ", so we cannot field an army at its pace"
         lines.append(line)
+    gaps = petra.shadow(s)
+    lines.append(
+        "- Petra in our place would already have: " + "; ".join(gaps)
+        if gaps
+        else "- Petra in our place would have nothing we lack: we match its build."
+    )
     return lines
 
 
@@ -124,13 +133,15 @@ def render(
     ]
     if nxt := s.get("nextPhase"):
         cost = ", ".join(f"{k} {v}" for k, v in nxt["cost"].items())
-        # The game also answers "not ready" while the phase itself is being researched.
-        researching = any(r.startswith("phase_") for r in s.get("researching", []))
-        blocked = (
-            ""
-            if nxt.get("ready", True) or researching
-            else f"; not yet allowed: {nxt.get('needs') or 'requirements unmet'}"
-        )
+        # The game also answers "not ready" while the phase itself is being researched. The army
+        # gate is ours, the same one the phase alert uses: the advance invites Petra's wave.
+        needs = []
+        if not pace.phasing(s):
+            if not nxt.get("ready", True):
+                needs.append(nxt.get("needs") or "requirements unmet")
+            if short := pace.Petra.from_snapshot(s).army_short(s):
+                needs.append(f"{short} more soldiers to meet Petra's smallest wave")
+        blocked = f"; not yet allowed: {' and '.join(needs)}" if needs else ""
         lines.append(f"- Next phase: {nxt['name']} (costs {cost}{blocked})")
     lines.append("## Visible enemies near our buildings")
     lines += [

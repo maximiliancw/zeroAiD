@@ -12,8 +12,10 @@ speech-to-text and text-to-speech.
 
 A small 0 A.D. mod writes what you can see (never what the fog of war hides) to a file every
 two seconds, and shows the advisor's lines in chat. The `zeroaid` program reads that file,
-raises alerts by fixed rules, and asks the language model for answers and tips. The mod
-does nothing in multiplayer.
+raises alerts by fixed rules, and asks the language model for answers and tips. The report the
+model sees carries Petra's own pace at the match's difficulty and what Petra's rules would have
+built by now in the player's place, so the tips teach the player to match the bot, then beat it.
+The mod does nothing in multiplayer.
 
 ## Install
 

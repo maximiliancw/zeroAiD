@@ -3,6 +3,7 @@
 import math
 import random
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
@@ -125,18 +126,6 @@ def one_off(snap: dict) -> set[str]:
     return set((snap.get("options") or {}).get("oneOff") or ())
 
 
-# The classes that fight on land. Ships are keyed "Ship" and left out on purpose: Petra's
-# first wave is a land wave, and a harbour full of warships does not defend the civic centre.
-MILITARY_CLASSES = ("Infantry", "Cavalry", "Champion", "Siege", "Hero", "Elephant")
-
-
-def soldiers(snap: dict) -> int:
-    """How many units can meet Petra's first wave. Citizen-soldiers count: in the village phase
-    they are the whole army."""
-    units = snap.get("own", {}).get("units", {})
-    return sum(n for cls, n in units.items() if cls in MILITARY_CLASSES)
-
-
 def spend_option(snap: dict, res: str) -> str | None:
     """The priciest affordable option that spends res, for a concrete resource alert."""
     have, once = snap.get("res", {}), one_off(snap)
@@ -159,6 +148,11 @@ def label(cls: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", " ", cls).lower()
 
 
+def target_label(cls: str) -> str:
+    """Name what an attack hit: "Other" is a unit or building outside the watched classes."""
+    return "position" if cls == "Other" else label(cls)
+
+
 @dataclass(frozen=True)
 class Alert:
     key: str
@@ -179,6 +173,7 @@ class Alerts:
         self._dropping = False  # the previous snapshot already showed the drop
         self._idle_n = 0  # workers named in the last idle alert
         self._idle_repeats = 0  # cooldown-path repeats of the same idle count
+        self._grown = False  # the opening is over: town phase reached or Petra's town-phase pop
 
     def evaluate(self, history: Sequence[dict]) -> list[Alert]:
         now = history[-1]["time"]
@@ -204,17 +199,19 @@ class Alerts:
         self._event_seq = max([self._event_seq, *(e["seq"] for e in events)])
         # Older events are history (e.g. after a program restart), not news.
         recent = [e for e in events if now - e.get("time", now) <= EVENT_FRESH]
-        attacked = {e.get("target", "Unit") for e in recent if e.get("type") == "attack"}
-        for target in sorted(attacked):
-            yield f"attack:{target}", c.attack_cooldown, "attack", {"target": label(target)}
+        hits = Counter(e.get("target", "Unit") for e in recent if e.get("type") == "attack")
+        # One siege hits walls, fields and soldiers alike: one alert per cooldown, not per class.
+        if hits:
+            main = max(sorted(hits), key=hits.__getitem__)  # the most-hit class, ties alphabetical
+            yield "attack", c.attack_cooldown, "attack", {"target": target_label(main)}
 
         for t in snap.get("threats", []):
             if t["count"] >= c.army_min_units and t["dist"] <= c.army_max_dist:
                 main = max(t["classes"], key=t["classes"].get)
                 fields = {"count": t["count"], "main": label(main), "near": label(t["near"])}
-                yield f"army:{t['owner']}:{t['near']}", c.army_cooldown, "army", fields
+                yield f"army:{t['owner']}", c.army_cooldown, "army", fields
 
-        if attacked or snap.get("threats"):
+        if hits or snap.get("threats"):
             self._fight = now
         # Workers scatter and gathering stops in a raid: the economy nags hold their tongue in
         # and just after a fight, then what is still wrong is news again.
@@ -230,18 +227,22 @@ class Alerts:
         if housing:
             yield "housing", c.housing_cooldown, "housing", {}
 
-        town = pace.town_phase_pop(pace.pop_max(snap))
+        petra = pace.Petra.from_snapshot(snap)
+        town = petra.town_pop
         idle_n = snap.get("idle", {}).get("workers", 0)
         idle_lately = _lately(history, lambda s: s.get("idle", {}).get("workers", 0) >= c.idle_min)
         workers_idle = quiet and idle_lately
         # An idle civic centre is where a slow economy starts: Petra never leaves its own idle.
-        # Housing and idle workers have their own nags; past Petra's town-phase population the
-        # opening is over and growth is no longer the lesson.
+        # Housing and idle workers have their own nags; once the town phase is reached or
+        # Petra's town-phase population was ever met, the opening is over and growth is no
+        # longer the lesson, even after losses pull the population back down.
+        self._grown = self._grown or pop >= town or snap.get("phase") in ("town", "city")
         cc_idle = _lately(history, lambda s: s.get("idleTrainers", {}).get("CivCentre"))
         if (
             cc_idle
             and now >= TRAINER_AFTER
-            and pop < min(cap, town)
+            and not self._grown
+            and pop < cap
             and res.get("food", 0) >= TRAIN_FOOD
             and not idle_lately  # scattered by a raid still counts: the idle nag is just muted
         ):
@@ -267,10 +268,9 @@ class Alerts:
                 self._idle_n = n
                 yield "idle", 0, "idle", {"n": n}
         else:
-            # Resolved: a recurrence is news again, not a repeat of the old nag.
-            self._idle_n = 0
+            # Resolved: a recurrence restarts the ladder but keeps the clock and the last count,
+            # so a number that flickers around the threshold cannot nag every minute.
             self._idle_repeats = 0
-            self._last.pop("idle", None)
 
         floating = []
         for name, amount in res.items():
@@ -290,12 +290,12 @@ class Alerts:
         if (
             nxt
             and nxt.get("ready", True)  # older mods report resources only
-            and not any(r.startswith("phase_") for r in snap.get("researching", []))
+            and not pace.phasing(snap)
             and not shortfall(nxt["cost"], res)
             # The advance is only news when the army can already meet the wave it invites:
             # this alert speaks first and silences the advisor for 30 s, so it must not be the
             # one telling the player to spend the army's wood on a phase.
-            and soldiers(snap) >= pace.FIRST_WAVE[0]
+            and not petra.army_short(snap)
         ):
             yield "phase", c.phase_cooldown, "phase", {"phase": nxt["name"]}
 

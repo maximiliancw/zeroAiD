@@ -23,6 +23,13 @@ function load(file) {
 	const state = { research: {}, buildable: ["unit_infantry"], templateCalls: 0 };
 	const sandbox = {
 		g_IsNetworked: true,
+		// Player 2 is a hard, aggressive Petra; player 3 an ally bot the snapshot must leave out.
+		g_InitAttributes: { settings: { PlayerData: [
+			{},
+			{ Name: "me" },
+			{ AI: "petra", AIDiff: 4, AIBehavior: "aggressive" },
+			{ AI: "petra", AIDiff: 2, AIBehavior: "random" },
+		] } },
 		g_ViewedPlayer: 1,
 		g_CivData: {},
 		g_WorkerTypes: [],
@@ -56,7 +63,7 @@ function load(file) {
 				1: {
 					civ: "athen",
 					phase: "village",
-					isEnemy: [],
+					isEnemy: [false, false, true, false],
 					resourceCounts: {},
 					popCount: 0,
 					popLimit: 0,
@@ -79,7 +86,7 @@ function load(file) {
 const { sandbox, state } = load(process.argv[2]);
 const snap = () => {
 	const snapshot = sandbox.zeroAiDSnapshot();
-	return { calls: state.templateCalls, build: Object.keys(snapshot.options.build) };
+	return { calls: state.templateCalls, build: Object.keys(snapshot.options.build), enemies: snapshot.enemies };
 };
 
 const first = snap();

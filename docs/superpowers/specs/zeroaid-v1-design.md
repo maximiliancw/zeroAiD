@@ -69,6 +69,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
  "options":{"build":["House","Barracks"],"train":["Hoplite"]},
  "nextPhase":{"name":"city","cost":{"stone":750,"metal":750},"ready":false,"needs":"Requires three Town Structures."},
  "threats":[{"owner":2,"count":14,"classes":{"Cavalry":10,"Infantry":4},"near":"CivCentre","dist":40}],
+ "enemies":[{"player":2,"ai":"petra","difficulty":3,"behavior":"random"}],
  "events":[{"seq":7,"time":430.0,"type":"attack","target":"House","attacker":2}],
  "adviceSeq":16,"buildMs":4}
 ```
@@ -76,6 +77,7 @@ Both files carry `"v": 1`. The program writes via temp file + rename.
 - `match` is the wall-clock timestamp (ms) taken when the session scripts load; a new value resets program state.
 - `options` is refreshed on phase change and on new building types: `build` from `GetAllBuildableEntities` over own builders, `train` from own entities' `trainer.entities`, both as generic names via `GetTemplateData`. `researching` lists started technologies (`GetStartedResearch`). `nextPhase` is the next phase technology offered by own buildings, with its resource cost. `adviceSeq` is the last advice line shown; `buildMs` the snapshot cost. With `zeroaid.debug` set, the mod adds `dropped: {fogged, hidden}` counts of enemy units it filtered out.
 - `threats` groups currently visible enemy units by the nearest own building.
+- `enemies` lists the enemy bots from the match setup (`g_InitAttributes.settings.PlayerData`): bot id, difficulty 0 (sandbox) to 5 (very hard) and behavior. The program models Petra's pace from the hardest one; without the field it assumes a medium Petra.
 
 `advice.json` (program → mod): `{"v":1,"session":1763250012.5,"match":1763250000000,"lines":[{"seq":17,"kind":"alert","text":"..."}]}`; `kind` is `alert`, `answer` or `tip`. The mod shows only lines whose `match` equals its own, and restarts its seen-`seq` counter when `session` (the program start time) changes, so a restarted program is heard and lines from an earlier match never reappear. The program keeps the last 10 lines.
 

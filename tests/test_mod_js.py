@@ -35,6 +35,10 @@ def test_options_cache_survives_an_unchanged_world_and_breaks_on_new_research():
     ).stdout
     got = json.loads(out)
     assert got["first"]["build"] == ["unit_infantry"]
+    # The enemy bots and their setup, allies left out: Petra's pace depends on the difficulty.
+    assert got["first"]["enemies"] == [
+        {"player": 2, "ai": "petra", "difficulty": 4, "behavior": "aggressive"}
+    ]
     assert got["repeat"]["calls"] == got["first"]["calls"], "options recomputed without a change"
     assert got["afterTech"]["calls"] > got["repeat"]["calls"], "options stale after a new tech"
     assert got["afterTech"]["build"] == ["unit_infantry", "unit_archer"]

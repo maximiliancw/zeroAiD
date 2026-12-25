@@ -4,8 +4,9 @@ from itertools import pairwise
 from snapshots import economy, snap
 
 from zeroaid import pace
-from zeroaid.alerts import Alerts, label, soldiers, spend_option
+from zeroaid.alerts import Alerts, label, spend_option, target_label
 from zeroaid.config import AlertConfig
+from zeroaid.pace import soldiers
 
 
 def fresh(**cfg):
@@ -42,7 +43,20 @@ def test_attack_alerts_once_per_event_with_cooldown():
         snap(20, events=[attack(1, 10), attack(2, 20)]),
         snap(41, events=[attack(2, 20), attack(3, 41)]),
     )
-    assert keys == [["attack:House"], [], [], ["attack:House"]]
+    assert keys == [["attack"], [], [], ["attack"]]
+
+
+def test_attack_alerts_share_one_cooldown_across_targets():
+    """The 78-minute match: 79 fight alerts, one per wall, field, soldier and fortress."""
+    hit = lambda seq, time, target: attack(seq, time) | {"target": target}  # noqa: E731
+    keys = run(
+        fresh(),
+        snap(10, events=[hit(1, 10, "Wall"), hit(2, 10, "Infantry")]),
+        snap(20, events=[hit(3, 20, "Field")]),
+        snap(41, events=[hit(4, 41, "Fortress")]),
+    )
+    assert keys == [["attack"], [], ["attack"]]
+    assert target_label("Other") == "position" and label("Other") == "other"
 
 
 def test_army_needs_size_and_proximity():
@@ -51,8 +65,11 @@ def test_army_needs_size_and_proximity():
     big = small | {"count": 9, "classes": {"Cavalry": 6, "Infantry": 3}}
     assert run(fresh(), snap(10, threats=[small, far]), snap(12, threats=[big])) == [
         [],
-        ["army:2:CivCentre"],
+        ["army:2"],
     ]
+    # The same army walking from the civic centre to the wall is not a second army.
+    moved = big | {"near": "Wall"}
+    assert run(fresh(), snap(10, threats=[big]), snap(20, threats=[moved])) == [["army:2"], []]
     [alert] = fresh().evaluate([snap(10, threats=[big])])
     assert "9" in alert.text and "cavalry" in alert.text and "civic center" in alert.text
 
@@ -94,6 +111,12 @@ def test_idle_civic_centre_yields_to_idle_workers_and_ends_with_the_opening():
     assert run(fresh(), *grown) == [[], []]
     still = [snap(t, idleTrainers=cc, pop=149, popCap=200) for t in (60, 62)]
     assert run(fresh(), *still) == [[], ["trainer"]]
+    # Reached once, the mark holds: losses that pull the population down do not reopen it.
+    lost = grown + [snap(t, idleTrainers=cc, pop=93, popCap=200) for t in (300, 302)]
+    assert run(fresh(), *lost) == [[], [], [], []]
+    # The town phase ends the opening as well, whatever the population.
+    aged = [snap(t, idleTrainers=cc, pop=60, popCap=200, phase="town") for t in (60, 62)]
+    assert run(fresh(), *aged) == [[], []]
 
 
 def test_idle_civic_centre_keeps_the_idle_cooldown():
@@ -130,7 +153,7 @@ def test_idle_workers_stay_quiet_during_and_just_after_a_fight():
         snap(159, idle=idle(25)),  # still inside the quiet window
         snap(160, idle=idle(25)),  # the window has passed: the stragglers are news
     )
-    assert keys == [["attack:House"], [], [], [], [], ["idle"]]
+    assert keys == [["attack"], [], [], [], [], ["idle"]]
 
 
 def test_idle_alert_returns_when_the_problem_comes_back():
@@ -139,8 +162,8 @@ def test_idle_alert_returns_when_the_problem_comes_back():
         snap(10, idle=idle(13)),
         snap(12, idle=idle(13)),
         snap(14, idle=idle(0)),  # the player put them to work
-        snap(16, idle=idle(13)),  # and they went idle again
-        snap(18, idle=idle(13)),  # two snapshots in a row, as the rule requires
+        snap(190, idle=idle(13)),  # and they went idle again
+        snap(192, idle=idle(13)),  # two snapshots in a row, as the rule requires
     )
     assert keys == [[], ["idle"], [], [], ["idle"]]
 
@@ -172,6 +195,20 @@ def test_idle_recurrence_after_a_resolve_restarts_the_cooldown_ladder():
         snap(1740, idle=idle(4)),  # 360 s after the recurrence: the ladder starts over
     )
     assert [i for i, k in enumerate(keys) if k == ["idle"]] == [1, 7, 19, 23, 25]
+
+
+def test_idle_flicker_around_the_threshold_keeps_the_cooldown():
+    """The 78-minute match: "5 idle workers" seven times in five minutes, no fight in sight."""
+    keys = run(
+        fresh(),
+        snap(0, idle=idle(5)),
+        snap(2, idle=idle(5)),  # first alert
+        snap(30, idle=idle(2)),  # a few found work: resolved
+        snap(60, idle=idle(5)),
+        snap(62, idle=idle(5)),  # back: the clock still runs from the first alert
+        snap(182, idle=idle(5)),  # 180 s after the first alert: news again
+    )
+    assert keys == [[], ["idle"], [], [], [], ["idle"]]
 
 
 def test_idle_jump_restarts_the_cooldown_ladder():
@@ -210,7 +247,7 @@ def test_floating_resource_needs_duration():
 def test_phase_ready_when_affordable_and_not_started():
     nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
-    army = {"units": {"FemaleCitizen": 6, "Infantry": pace.FIRST_WAVE[0]}}
+    army = {"units": {"FemaleCitizen": 6, "Infantry": pace.Petra().first_wave[0]}}
     army["buildings"] = {"CivCentre": 1}
     assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=army)) == [["phase"]]
     started = snap(10, res=rich, nextPhase=nxt, own=army, researching=["phase_town_athen"])
@@ -223,9 +260,12 @@ def test_the_phase_alert_waits_for_an_army():
     telling the player to spend the army's wood on a phase advance."""
     nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
-    wave = pace.FIRST_WAVE[0]
+    wave = pace.Petra().first_wave[0]
     weak = {"units": {"FemaleCitizen": 20, "Infantry": wave - 1}, "buildings": {"CivCentre": 1}}
     assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=weak)) == [[]]
+    # A sandbox Petra never attacks: there is no wave to meet before the advance.
+    sandbox = [{"player": 2, "ai": "petra", "difficulty": 0, "behavior": "random"}]
+    assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=weak, enemies=sandbox)) == [["phase"]]
     strong = {"units": {"FemaleCitizen": 20, "Infantry": wave}, "buildings": {"CivCentre": 1}}
     assert run(fresh(), snap(10, res=rich, nextPhase=nxt, own=strong)) == [["phase"]]
 
@@ -244,7 +284,7 @@ def test_old_events_are_not_announced_after_restart():
     old = attack(5) | {"time": 120.0}
     fresh_attack = attack(6) | {"time": 590.0}
     assert run(fresh(), snap(600, events=[old], popCap=200)) == [[]]
-    assert run(fresh(), snap(600, events=[old, fresh_attack], popCap=200)) == [["attack:House"]]
+    assert run(fresh(), snap(600, events=[old, fresh_attack], popCap=200)) == [["attack"]]
 
 
 SPEND_OPTIONS = {

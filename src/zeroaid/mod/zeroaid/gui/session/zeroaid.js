@@ -34,7 +34,7 @@ var g_ZeroAiD = {
 // Classes that name a unit or building, most specific first.
 var g_ZeroAiDClasses = [
 	"CivCentre", "Fortress", "Wonder", "Barracks", "Stable", "Range", "Arsenal", "Temple",
-	"Market", "Dock", "Tower", "Wall", "House", "Storehouse", "Farmstead", "Field", "Corral",
+	"Market", "Forge", "Dock", "Tower", "Wall", "House", "Storehouse", "Farmstead", "Field", "Corral",
 	"Siege", "Elephant", "Cavalry", "Champion", "Hero", "Infantry", "Ship", "FemaleCitizen",
 	"Civilian", "Trader", "Worker", "Animal", "Structure", "Unit"
 ];
@@ -113,6 +113,31 @@ function zeroAiDOptions(own)
 		"train": unique(train),
 		"oneOff": [...new Set(oneOff)]
 	};
+}
+
+// The enemy bots as the match set them up: bot name, difficulty (0 sandbox to 5 very hard) and
+// behavior. Petra's pace depends on them. Diplomacy can change, so the enemy filter runs each
+// snapshot; the settings themselves are frozen for the match.
+function zeroAiDEnemies(me)
+{
+	const out = [];
+	try
+	{
+		const players = typeof g_InitAttributes != "undefined" && g_InitAttributes.settings &&
+			g_InitAttributes.settings.PlayerData || [];
+		for (let p = 1; p < players.length; ++p)
+		{
+			const pd = players[p];
+			if (!pd || !pd.AI || !(me.isEnemy || [])[p])
+				continue;
+			out.push({ "player": p, "ai": pd.AI, "difficulty": pd.AIDiff, "behavior": pd.AIBehavior || "random" });
+		}
+	}
+	catch (e)
+	{
+		warn("zeroAiD: enemies: " + e);
+	}
+	return out;
 }
 
 function zeroAiDNextPhase(own, me)
@@ -392,6 +417,7 @@ function zeroAiDSnapshot()
 		"options": g_ZeroAiD.options,
 		"nextPhase": zeroAiDNextPhase(own, me),
 		"threats": zeroAiDThreats(me, structures),
+		"enemies": zeroAiDEnemies(me),
 		"events": g_ZeroAiD.events,
 		"adviceSeq": g_ZeroAiD.adviceSeq
 	};

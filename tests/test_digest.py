@@ -147,10 +147,13 @@ def test_the_attacks_get_their_own_line():
     match, so the attacks must not be a clause at the end of the pace line. The rush comes
     first: an 18-unit rush at 16:50 took 43 of 57 units while the digest promised a 31-48 wave."""
     report = render([snap(0)])
-    assert f"- Petra's attacks: {pace.attacks()}, whatever our phase." in report
-    assert "rush of 16-24 infantry" in pace.attacks() and "waves of 31-48 units" in pace.attacks()
+    attacks = pace.Petra().attack_summary()
+    assert f"- Petra's attacks: {attacks}." in report
+    assert (
+        "a rush of 17-34 units" in attacks and "waves of 31-48 units, whatever our phase" in attacks
+    )
     assert "whether or not we have aged" not in report, "the prompt says it; the digest must not"
-    pace_line = next(x for x in report.splitlines() if "Petra's pace" in x)
+    pace_line = next(x for x in report.splitlines() if x.startswith("- Petra (medium"))
     assert "a rush of" not in pace_line, "the attacks are not buried in the pace line"
 
 
@@ -167,13 +170,22 @@ def test_report_says_why_the_next_phase_is_not_yet_allowed():
         "ready": False,
         "needs": "Requires three Town Structures.",
     }
-    report = render([snap(10, nextPhase=nxt)])
+    army = {"units": {"Infantry": 40}, "buildings": {"CivCentre": 1}}
+    report = render([snap(10, nextPhase=nxt, own=army)])
     assert (
         "- Next phase: city (costs stone 750; not yet allowed: Requires three Town Structures.)"
         in report
     )
+    # Our own gate shares the slot: the advance invites Petra's wave, so the army comes first.
+    weak = render([snap(10, nextPhase=nxt)])
+    assert (
+        "Requires three Town Structures. and 27 more soldiers to meet Petra's smallest wave" in weak
+    )
+    ready = nxt | {"ready": True}
+    assert "not yet allowed: 27 more soldiers" in render([snap(10, nextPhase=ready)])
+    assert "not yet allowed" not in render([snap(10, nextPhase=ready, own=army)])
     assert "not yet allowed" not in render(
-        [snap(10, nextPhase={"name": "city", "cost": {"stone": 750}})]
+        [snap(10, nextPhase={"name": "city", "cost": {"stone": 750}}, own=army)]
     )
     # The game also answers "not ready" while the phase itself is researched: no suffix then.
     assert "not yet allowed" not in render(

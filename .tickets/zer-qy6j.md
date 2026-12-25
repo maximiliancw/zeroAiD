@@ -1,7 +1,7 @@
 ---
 id: zer-qy6j
 status: open
-deps: []
+deps: [zer-mahe]
 links: []
 created: 2026-11-16T02:36:37Z
 type: epic

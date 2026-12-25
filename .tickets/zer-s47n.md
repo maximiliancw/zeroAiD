@@ -1,6 +1,6 @@
 ---
 id: zer-s47n
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-11-16T12:25:37Z

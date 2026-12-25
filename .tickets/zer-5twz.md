@@ -1,6 +1,6 @@
 ---
 id: zer-5twz
-status: in_progress
+status: closed
 deps: [zer-7mqh]
 links: []
 created: 2026-12-25T12:31:40Z
@@ -16,3 +16,9 @@ Plan: docs/superpowers/plans/zeroaid-hub.md
 
 zeroaid hub opens a local Streamlit app with Dashboard, Insights, Matches (sortable, filterable, searchable), Match detail and Advisor pages from the data in the config folder; zeroaid hub --install registers a login service; all pages render with and without data in AppTest; ruff, ty and pytest pass
 
+
+## Notes
+
+**2026-12-25T14:20:05Z**
+
+Shipped in 7a7c0e8.

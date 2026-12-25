@@ -1,6 +1,6 @@
 ---
 id: zer-qy6j
-status: open
+status: closed
 deps: [zer-mahe]
 links: []
 created: 2026-11-16T02:36:37Z

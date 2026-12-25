@@ -1,6 +1,6 @@
 ---
 id: zer-wgc3
-status: open
+status: closed
 deps: [zer-vvth, zer-bvui]
 links: []
 created: 2026-11-16T12:25:37Z

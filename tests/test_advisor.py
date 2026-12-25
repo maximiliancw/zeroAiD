@@ -198,6 +198,14 @@ def test_the_prompt_lets_a_tip_name_a_shortcut_without_inventing_one():
     assert "one sentence" in SYSTEM and "one clause" not in SYSTEM
 
 
+def test_the_prompt_makes_a_repeat_sound_like_one():
+    """The advisor asked for the Market three times in the same words; by the third the player
+    had tuned the voice out."""
+    from zeroaid.advisor import SYSTEM
+
+    assert "repeat" in SYSTEM and "what the delay has cost" in SYSTEM
+
+
 def test_the_prompt_forbids_trading_the_army_for_a_phase_advance():
     """The advisor told the player to stop training soldiers to save wood for the town phase,
     against an AI that rushes at 16:30. That advice lost the match."""

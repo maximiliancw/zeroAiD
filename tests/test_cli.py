@@ -87,6 +87,30 @@ def test_a_bad_snapshot_does_not_end_the_loop(tmp_path):
     assert time.monotonic() - start < 2
 
 
+def test_say_posts_one_sentence_per_chat_line(tmp_path):
+    from collections import deque
+    from types import SimpleNamespace
+
+    from zeroaid.bridge import Bridge
+    from zeroaid.cli import Runner
+    from zeroaid.config import load
+
+    bridge = Bridge(tmp_path / "x")
+    (tmp_path / "x/state.json").write_text('{"v": 3, "seq": 1, "match": 1, "time": 0}')
+    bridge.poll()
+    r = Runner(
+        load(write_config(tmp_path)),
+        advisor=SimpleNamespace(recent=deque()),
+        bridge=bridge,
+        reviews_dir=tmp_path / "r",
+    )
+    r.say("tip", "Build a Market now. It costs 1.25x more later! Go.")
+    lines = json.loads((tmp_path / "x/advice.json").read_text())["lines"]
+    assert [(line["kind"], line["text"]) for line in lines] == [
+        ("tip", "Build a Market now.\nIt costs 1.25x more later!\nGo.")
+    ]
+
+
 def test_check_reports_the_game_config_entry(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 

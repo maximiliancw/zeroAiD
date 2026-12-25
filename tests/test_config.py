@@ -105,3 +105,4 @@ def test_speech_voice_male_female_or_provider_name():
     assert Speech(**ds).voice_id() == "stella"  # default female
     assert Speech(base_url="x", model="m", voice="male").voice_id() == "onyx"
     assert Speech(base_url="x", model="m", voice="bm_george").voice_id() == "bm_george"
+    assert Speech(**ds, voice="male").voice_id("female") == "stella"  # a name of its own

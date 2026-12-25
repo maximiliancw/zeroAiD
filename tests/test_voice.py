@@ -180,6 +180,8 @@ def test_deepseek_speech_tools(monkeypatch):
     assert asr["headers"] == {"Authorization": "Bearer k"}
     assert asr["files"]["file"][1][:4] == b"RIFF"
     assert tts_url.endswith("/tools/tts") and tts_kw["json"] == {"text": "Hail", "voice_id": "tide"}
+    voice.synthesize("Raid!", "female")
+    assert calls[-1][1]["json"]["voice_id"] == "stella"
 
 
 def test_openai_endpoint_still_needs_a_model():
@@ -232,12 +234,16 @@ def test_queue_carries_the_show_callback():
 def test_chat_shows_when_playback_starts_or_synthesis_fails(monkeypatch):
     voice = make_voice(SpeechQueue())
     order = []
-    monkeypatch.setattr(voice, "synthesize", lambda text: order.append("synth") or b"wav")
+    monkeypatch.setattr(voice, "synthesize", lambda text, v: order.append(("synth", v)) or b"wav")
     monkeypatch.setattr(voice, "_play", lambda data: order.append("play"))
+    voice.tts.alert_voice = "male"
     voice._speak_one(("alert", "attack", lambda: order.append("show")))
-    assert order == ["synth", "show", "play"]
+    assert order == [("synth", "male"), "show", "play"], "an alert takes the alert voice"
+    order.clear()
+    voice._speak_one(("tip", "build", None))
+    assert order[0] == ("synth", None), "a tip takes the default voice"
 
-    def broken(text):
+    def broken(text, voice):
         raise RuntimeError("tts down")
 
     order.clear()

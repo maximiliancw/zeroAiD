@@ -427,6 +427,19 @@ function zeroAiDSnapshot()
 	return snapshot;
 }
 
+// One colour and label per kind of line, so an alert is told from a tip at a glance.
+var g_ZeroAiDChatStyle = {
+	"alert": { "label": "Alert", "color": "255 170 60" },
+	"tip": { "label": "Tip", "color": "130 200 255" },
+	"answer": { "label": "Advisor", "color": "220 220 220" }
+};
+
+function zeroAiDChatLine(kind, text)
+{
+	const style = g_ZeroAiDChatStyle[kind] || g_ZeroAiDChatStyle.answer;
+	return "[color=\"" + style.color + "\"]" + style.label + ":[/color] " + escapeText(String(text));
+}
+
 function zeroAiDReadAdvice()
 {
 	const path = g_ZeroAiD.dir + "advice.json";
@@ -451,7 +464,9 @@ function zeroAiDReadAdvice()
 		if (line.seq > g_ZeroAiD.adviceSeq)
 		{
 			g_ZeroAiD.adviceSeq = line.seq;
-			addChatMessage({ "type": "system", "text": "Advisor: " + escapeText(String(line.text)) });
+			// The program joins a line's sentences with newlines: each gets its own chat line and label.
+			for (const sentence of String(line.text).split("\n"))
+				addChatMessage({ "type": "system", "text": zeroAiDChatLine(line.kind, sentence) });
 		}
 }
 

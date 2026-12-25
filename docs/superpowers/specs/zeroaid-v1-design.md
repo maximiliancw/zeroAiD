@@ -48,7 +48,7 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
   - On session start: if the game is networked (`g_IsNetworked`), show one local chat line "zeroAiD is disabled in multiplayer" and do nothing else.
   - Every 2 s of wall-clock time inside a simulation update handler: build and write `state.json`.
   - Wrap the GUI notification handlers for `attack`, `phase`, `defeat`, `won`, `tribute` to append events (rolling window of the last 20).
-  - Read `advice.json` if present; show each line with an unseen `seq` via `addChatMessage({type: "system", text: "Advisor: " + escapeText(text)})`.
+  - Read `advice.json` if present; show each line with an unseen `seq` via `addChatMessage({type: "system", text: zeroAiDChatLine(kind, text)})`: a coloured label per kind (`Alert:`, `Tip:`, `Advisor:` for answers) and the escaped text; the program posts every line one sentence per chat line.
   - Fog fairness: enemy entities are included only if visible to the viewed player (`GetEntityState(ent).visibility === "visible"`; `"fogged"` and `"hidden"` are dropped). Full-map entity lists are filtered inside the mod and never exported.
   - Own counts come from `GetSimState().players[p].classCounts`; houses under construction from own entity states with `foundation`; idle workers from `FindIdleUnits` with `g_WorkerTypes`.
   - Each snapshot records `buildMs`, the time the mod spent building it.

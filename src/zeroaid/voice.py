@@ -191,12 +191,13 @@ class Voice:
         )
         return result.text.strip()
 
-    def synthesize(self, text: str) -> bytes:
+    def synthesize(self, text: str, voice: str | None = None) -> bytes:
+        voice = self.tts.voice_id(voice)
         if self.tts.api == "deepseek":
-            body = {"text": spell_numbers(text), "voice_id": self.tts.voice_id()}
+            body = {"text": spell_numbers(text), "voice_id": voice}
             return self._deepseek(self.tts, "tts", json=body).content
         response = self.tts_client.audio.speech.create(
-            model=self.tts.model, voice=self.tts.voice_id(), input=text, response_format="wav"
+            model=self.tts.model, voice=voice, input=text, response_format="wav"
         )
         return response.content
 
@@ -234,10 +235,10 @@ class Voice:
                 self._speak_one(item)
 
     def _speak_one(self, item: tuple[str, str, Show]) -> None:
-        _, text, show = item
+        kind, text, show = item
         audio = None
         try:
-            audio = self.synthesize(text)
+            audio = self.synthesize(text, self.tts.alert_voice if kind == "alert" else None)
         except Exception as e:  # keep speaking later lines if one fails
             self._error("text-to-speech", e)
         try:

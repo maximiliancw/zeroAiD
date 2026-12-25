@@ -85,6 +85,7 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
     voice = "<voice name>"
 
 `[tts] voice` is `"male"` or `"female"` (default), or the speech server's own voice name.
+`alert_voice`, same values, gives alerts a second voice so they stand out from tips.
 
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 

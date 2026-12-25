@@ -20,7 +20,7 @@ from openai import APIConnectionError, APITimeoutError
 from pydantic import ValidationError
 
 from zeroaid import digest, review, service
-from zeroaid.advisor import Advisor
+from zeroaid.advisor import SENTENCE_END, Advisor
 from zeroaid.alerts import Alerts
 from zeroaid.bridge import Bridge
 from zeroaid.config import (
@@ -108,7 +108,10 @@ class Runner:
         self._last_error = -math.inf
 
     def say(self, kind: str, text: str, chat: bool = True, speak: bool = True) -> None:
-        show = (lambda: self.bridge.post(kind, text)) if chat else None
+        # One sentence per chat line: three sentences in one block go unread mid-fight.
+        show = (
+            (lambda: self.bridge.post(kind, "\n".join(SENTENCE_END.split(text)))) if chat else None
+        )
         if speak and self.speech:
             self.speech.put(kind, text, show)  # chat follows the speech, not the request
         elif show:

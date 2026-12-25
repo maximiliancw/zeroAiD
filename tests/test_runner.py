@@ -8,6 +8,8 @@ from zeroaid.cli import CANNOT_ANSWER, UNAVAILABLE, Runner
 from zeroaid.config import Config
 from zeroaid.voice import SpeechQueue
 
+UNAVAILABLE_CHAT = UNAVAILABLE.replace(". ", ".\n")  # chat shows one sentence per line
+
 
 class Immediate:
     """Run submitted work at once, so tests see its effects synchronously."""
@@ -129,7 +131,7 @@ def test_failing_advisor_says_unavailable_once_and_alerts_continue(tmp_path):
     r.ask("And now?")
     feed(r, snap(12, pop=19, popCap=20))
     kinds = chat(r)
-    assert kinds.count(("answer", UNAVAILABLE)) == 1
+    assert kinds.count(("answer", UNAVAILABLE_CHAT)) == 1
     assert kinds[-1][0] == "alert"
 
 
@@ -139,7 +141,7 @@ def test_a_failed_tip_is_silent_but_a_failed_question_is_not(tmp_path):
     feed(r, snap(180))  # the tip slot comes due and the call fails
     assert not (r.bridge.folder / "advice.json").exists()
     r.ask("What now?")
-    assert chat(r) == [("answer", UNAVAILABLE)]
+    assert chat(r) == [("answer", UNAVAILABLE_CHAT)]
 
 
 def test_a_timed_out_answer_is_retried_once(tmp_path):
@@ -166,7 +168,7 @@ def test_a_question_that_always_times_out_gives_up_after_one_retry(tmp_path):
     feed(r, snap(10))
     r.ask("What now?")  # must return: an endless retry would recurse until RecursionError
     assert advisor.calls == 2
-    assert chat(r) == [("answer", UNAVAILABLE)]
+    assert chat(r) == [("answer", UNAVAILABLE_CHAT)]
 
 
 def test_tip_prompt_sees_more_than_the_last_few_alerts(tmp_path):
@@ -232,7 +234,7 @@ def test_render_failure_in_ask_is_reported_not_swallowed(tmp_path, monkeypatch):
 
     monkeypatch.setattr("zeroaid.digest.render", broken)
     r.ask("What now?")
-    assert chat(r) == [("answer", UNAVAILABLE)]
+    assert chat(r) == [("answer", UNAVAILABLE_CHAT)]
 
 
 def test_every_question_gets_a_spoken_reply_while_llm_is_down(tmp_path):

@@ -58,9 +58,11 @@ VOICES = {
 
 class Speech(Endpoint):
     voice: str = "female"  # "male", "female", or the provider's own voice name
+    alert_voice: str | None = None  # a second voice for alerts, so they stand out from tips
 
-    def voice_id(self) -> str:
-        return VOICES[self.api].get(self.voice, self.voice)
+    def voice_id(self, name: str | None = None) -> str:
+        name = name or self.voice
+        return VOICES[self.api].get(name, name)
 
 
 class AlertConfig(BaseModel):

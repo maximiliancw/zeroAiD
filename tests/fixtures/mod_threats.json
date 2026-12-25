@@ -182,5 +182,19 @@
  {
   "name": "fogged units are dropped",
   "groups": []
+ },
+ {
+  "name": "one army near three buildings",
+  "groups": [
+   {
+    "owner": 2,
+    "count": 12,
+    "classes": {
+     "Infantry": 12
+    },
+    "near": "Field",
+    "dist": 20
+   }
+  ]
  }
 ]

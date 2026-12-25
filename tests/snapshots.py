@@ -3,7 +3,7 @@
 
 def snap(t: float, **fields) -> dict:
     base = {
-        "v": 3,
+        "v": 4,
         "seq": int(t * 10),
         "time": float(t),
         "match": 1,

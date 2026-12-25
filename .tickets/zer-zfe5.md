@@ -1,6 +1,6 @@
 ---
 id: zer-zfe5
-status: open
+status: closed
 deps: []
 links: [zer-e2uy]
 created: 2026-12-25T20:44:41Z
@@ -21,3 +21,9 @@ Key the group by s.player; keep near and dist from the nearest piece (track them
 
 state.json carries one threat entry per enemy owner with the nearest structure's class and distance. test_one_army_split_by_nearest_structure_is_one_army either passes unchanged or is rewritten for the new shape. The digest lists one line per owner.
 
+
+## Notes
+
+**2026-12-25T23:20:36Z**
+
+Done in the mod: zeroAiDThreats keys groups by owner, near and dist follow the nearest unit together. Python per-owner merge and test_one_army_split_by_nearest_structure_is_one_army removed; golden case 'one army near three buildings' covers it. Behaviour note: the army alert now counts every unit of the owner within 150 m when the nearest is within 60 m (spec table updated). state.json bumped to v4. Needs install-mod with 0 A.D. closed.

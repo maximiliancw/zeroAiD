@@ -5,7 +5,7 @@
  */
 var g_ZeroAiD = {
 	"version": 1, // advice.json and talk.json
-	"stateVersion": 3,
+	"stateVersion": 4,
 	"dir": "moddata/zeroaid/",
 	"interval": 2000,
 	"adviceInterval": 200,
@@ -57,13 +57,16 @@ function zeroAiDWatch(type, toEvent)
 		if (player == g_ViewedPlayer)
 			try
 			{
-				const event = toEvent(notification);
-				event.type = type;
-				event.time = zeroAiDTime();
-				event.seq = ++g_ZeroAiD.eventSeq;
-				g_ZeroAiD.events.push(event);
-				if (g_ZeroAiD.events.length > 20)
-					g_ZeroAiD.events.shift();
+				const event = toEvent(notification); // null: not news for the advisor
+				if (event)
+				{
+					event.type = type;
+					event.time = zeroAiDTime();
+					event.seq = ++g_ZeroAiD.eventSeq;
+					g_ZeroAiD.events.push(event);
+					if (g_ZeroAiD.events.length > 20)
+						g_ZeroAiD.events.shift();
+				}
 			}
 			catch (e)
 			{
@@ -71,6 +74,15 @@ function zeroAiDWatch(type, toEvent)
 			}
 		return original.call(this, notification, player);
 	};
+}
+
+// Gaia (owner 0: a wolf biting a hunter) is no enemy strike.
+function zeroAiDAttackEvent(n)
+{
+	return n.attacker ? {
+		"target": zeroAiDClass(GetEntityState(n.target)?.identity?.classes || []),
+		"attacker": n.attacker
+	} : null;
 }
 
 // The non-zero costs of the four resources Python knows.
@@ -336,15 +348,19 @@ function zeroAiDThreats(me, structures)
 		const found = zeroAiDNearest(structures, cells, s.position);
 		if (!found)
 			continue;
-		const nearClass = zeroAiDClass(found.near.identity.classes);
-		const key = s.player + ":" + nearClass;
-		const group = groups[key] || (groups[key] = {
-			"owner": s.player, "count": 0, "classes": {}, "near": nearClass, "dist": Infinity
+		// One group per enemy: an army is one army, however many of our buildings it passes.
+		const group = groups[s.player] || (groups[s.player] = {
+			"owner": s.player, "count": 0, "classes": {}, "near": null, "dist": Infinity
 		});
 		const cls = zeroAiDClass(s.identity.classes);
 		++group.count;
 		group.classes[cls] = (group.classes[cls] || 0) + 1;
-		group.dist = Math.min(group.dist, Math.round(found.dist));
+		const dist = Math.round(found.dist);
+		if (dist < group.dist) // the nearest unit names the army's place
+		{
+			group.near = zeroAiDClass(found.near.identity.classes);
+			group.dist = dist;
+		}
 		if (g_ZeroAiD.debug)
 			(group.visibility = group.visibility || []).push(s.visibility);
 	}
@@ -526,10 +542,7 @@ if (g_IsNetworked)
 	});
 else
 {
-	zeroAiDWatch("attack", n => ({
-		"target": zeroAiDClass(GetEntityState(n.target)?.identity?.classes || []),
-		"attacker": n.attacker
-	}));
+	zeroAiDWatch("attack", zeroAiDAttackEvent);
 	zeroAiDWatch("phase", n => ({ "phase": n.phaseName, "state": n.phaseState }));
 	zeroAiDWatch("tribute", n => ({ "from": n.donator, "amounts": n.amounts }));
 	// Every letter key is bound by default; "Quote" (Ä on German keyboards) is free. Bound for

@@ -1,4 +1,4 @@
-"""The mod's threat scan must stay identical to the linear scan the grid replaced."""
+"""The mod's JavaScript, run under node against small stubs of the game's GUI API."""
 
 import json
 import shutil
@@ -24,10 +24,17 @@ def run(harness: Path, *args: str) -> dict:
     return json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
 
 
-def test_threat_scan_matches_the_recorded_linear_scan():
-    """mod_threats.json was recorded from the O(enemies × buildings) scan: same groups, same
-    distances, same tie-break. A faster scan that names a different building is a regression."""
-    assert run(HARNESS) == json.loads(GOLDEN.read_text())
+def test_threat_scan_matches_the_golden_groups():
+    """mod_threats.json holds the expected groups: one per enemy owner, named after the building
+    nearest to any of its units, same distances, same tie-break as the linear scan the grid
+    replaced. A scan that names a different building or splits an army is a regression."""
+    assert run(HARNESS)["cases"] == json.loads(GOLDEN.read_text())
+
+
+def test_gaia_attacks_never_become_events():
+    """A wolf biting a hunter is owner 0: the watcher drops it before it reaches state.json, so
+    no consumer has to filter it."""
+    assert run(HARNESS)["attacks"] == [["attack", 2, "Cavalry"]]
 
 
 def test_options_cache_survives_an_unchanged_world_and_breaks_on_new_research():

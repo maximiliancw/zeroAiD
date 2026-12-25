@@ -13,7 +13,7 @@ from zeroaid.alerts import INCOME_PRIOR, INCOME_RECENT
 log = logging.getLogger(__name__)
 
 VERSION = 1  # of advice.json, which we write; STATE_VERSION is state.json, which the mod writes
-STATE_VERSION = 3
+STATE_VERSION = 4
 STALE_AFTER = 10.0  # seconds without a new snapshot
 KEEP_LINES = 10
 # The game sizes its read buffer from a stat and then reads that many bytes, so a file that grows

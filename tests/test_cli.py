@@ -78,7 +78,7 @@ def test_a_bad_snapshot_does_not_end_the_loop(tmp_path):
 
     cfg = load(write_config(tmp_path))
     bridge = Bridge(tmp_path / "x")
-    (tmp_path / "x/state.json").write_text('{"v": 3, "seq": 1, "match": 1}')  # no "time"
+    (tmp_path / "x/state.json").write_text('{"v": 4, "seq": 1, "match": 1}')  # no "time"
     r = Runner(
         cfg, advisor=SimpleNamespace(recent=deque()), bridge=bridge, reviews_dir=tmp_path / "r"
     )
@@ -96,7 +96,7 @@ def test_say_posts_one_sentence_per_chat_line(tmp_path):
     from zeroaid.config import load
 
     bridge = Bridge(tmp_path / "x")
-    (tmp_path / "x/state.json").write_text('{"v": 3, "seq": 1, "match": 1, "time": 0}')
+    (tmp_path / "x/state.json").write_text('{"v": 4, "seq": 1, "match": 1, "time": 0}')
     bridge.poll()
     r = Runner(
         load(write_config(tmp_path)),

@@ -1,6 +1,6 @@
 ---
 id: zer-e2uy
-status: open
+status: closed
 deps: []
 links: [zer-zfe5]
 created: 2026-12-25T20:44:41Z
@@ -21,3 +21,9 @@ Skip the event in the mod when n.attacker is 0 (or no player). Remove the attack
 
 A Gaia attack produces no event in state.json (replay fixture or a test on the JS logic). digest.render shows no 'by player 0'. test_gaia_bites_are_no_enemy_strike still passes.
 
+
+## Notes
+
+**2026-12-25T23:20:35Z**
+
+Done in the mod: zeroAiDAttackEvent returns null for attacker 0, zeroAiDWatch skips null events. Python filter and test_gaia_bites_are_no_enemy_strike removed; covered by test_gaia_attacks_never_become_events (node harness). state.json bumped to v4 so a stale mod gets the install-mod warning. Needs install-mod with 0 A.D. closed.

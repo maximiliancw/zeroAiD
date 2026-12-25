@@ -1,6 +1,7 @@
-// Runs zeroAiDThreats from the mod over a fixed case matrix and prints the threat groups as JSON.
-// The Python test compares the output to mod_threats.json, which was recorded from the linear scan
-// the grid replaced: the grid must not change a single group, distance or tie-break.
+// Runs zeroAiDThreats from the mod over a fixed case matrix and prints the threat groups as JSON,
+// plus the events the attack watcher records. The Python test compares the groups to
+// mod_threats.json, the expected mod output: a change in a group, distance or tie-break is a
+// regression unless the golden file is re-recorded on purpose.
 //
 //     node tests/fixtures/mod_threats.mjs src/zeroaid/mod/zeroaid/gui/session/zeroaid.js
 
@@ -38,11 +39,15 @@ const CASES = [
 	["two players", [structure(50, 0)], [unit(0, 0, 2), unit(10, 0, 3)]],
 	["two classes, one player", [structure(50, 0)], [unit(0, 0, 2, "Infantry"), unit(10, 0, 2, "Cavalry")]],
 	["fogged units are dropped", [structure(50, 0)], [{ ...unit(0, 0), visibility: "fogged" }]],
+	// One army of 12 passing a house, a field and a tower is one group, named after the nearest building.
+	["one army near three buildings", [structure(0, 0, "House"), structure(200, 0, "Field"), structure(400, 0, "Tower")],
+		[...Array(4)].flatMap((_, i) => [unit(40 + i, 0), unit(220 + i, 0), unit(360 + i, 0)])],
 ];
 
 function load(file, enemies) {
 	const sandbox = {
 		g_IsNetworked: true,
+		g_NotificationsTypes: { attack: () => {} },
 		g_ViewedPlayer: 1,
 		g_CivData: {},
 		g_WorkerTypes: [],
@@ -65,8 +70,15 @@ function load(file, enemies) {
 	return sandbox;
 }
 
-const out = CASES.map(([name, structures, enemies]) => ({
+const cases = CASES.map(([name, structures, enemies]) => ({
 	name,
 	groups: load(process.argv[2], enemies).zeroAiDThreats(ME, structures),
 }));
+
+// The attack watcher drops Gaia (owner 0: a wolf biting a hunter) at the source.
+const live = load(process.argv[2], []);
+live.zeroAiDWatch("attack", live.zeroAiDAttackEvent);
+for (const attacker of [0, 2, undefined])
+	live.g_NotificationsTypes.attack({ attacker, target: unit(0, 0, 1, "Cavalry") }, 1);
+const out = { cases, attacks: live.g_ZeroAiD.events.map(e => [e.type, e.attacker, e.target]) };
 console.log(JSON.stringify(out, null, 1));

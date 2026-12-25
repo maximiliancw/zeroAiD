@@ -56,12 +56,12 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 
 ### File contract (version 1)
 
-`advice.json` and `talk.json` carry `"v": 1`; `state.json` carries `"v": 3` (the only version the program reads; another version logs a warning to run `zeroaid install-mod`). The program writes via temp file + rename.
+`advice.json` and `talk.json` carry `"v": 1`; `state.json` carries `"v": 4` (the only version the program reads; another version logs a warning to run `zeroaid install-mod`). The program writes via temp file + rename.
 
 `state.json` (mod → program):
 
 ```json
-{"v":3,"seq":412,"time":431.2,"match":1763250000000,"player":1,"civ":"athen",
+{"v":4,"seq":412,"time":431.2,"match":1763250000000,"player":1,"civ":"athen",
  "phase":"town","res":{"food":420,"wood":95,"stone":300,"metal":120},
  "gathered":{"food":2400,"wood":1800,"stone":300,"metal":120,"vegetarianFood":600},
  "pop":48,"popCap":50,"popMax":300,"idle":{"workers":3,"military":0},"idleTrainers":{"CivCentre":1},
@@ -78,8 +78,8 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 - `match` is the wall-clock timestamp (ms) taken when the session scripts load; a new value resets program state.
 - `options` is refreshed on phase change, on new building types and when started research changes: `build` from `GetAllBuildableEntities` over own builders, `train` from own entities' `trainer.entities`, both as generic names via `GetTemplateData`, each mapped to its non-zero cost; `oneOff` names the options the player can own only once (heroes, wonders). `researching` lists started technologies (`GetStartedResearch`). `nextPhase` is the next phase technology offered by own buildings, with its resource cost. `adviceSeq` is the last advice line shown; `buildMs` the snapshot cost. With `zeroaid.debug` set, the mod adds `dropped: {fogged, hidden}` counts of enemy units it filtered out.
 - `gathered` is the game's cumulative gathered totals (`statistics.resourcesGathered`); `idleTrainers` counts own finished structures with an empty production queue, by class. `civBonuses`, `civTechs` and `hotkeys` carry the civilization's bonus texts, its technologies and the player's key labels for the opening brief and for tips that name a shortcut.
-- `threats` groups currently visible enemy units within 150 m of an own finished structure by owner and by the class of the nearest structure (`near`, with `dist` to it), so one army can arrive as several groups; the program merges the groups per owner before it tests the army size.
-- `events` keeps the last 20; an `attack` event carries the `attacker`'s owner id, and the program ignores attacks by owner 0 (Gaia, e.g. wild animals biting a hunter).
+- `threats` groups currently visible enemy units within 150 m of an own finished structure by owner, one group per enemy, named after the structure nearest to any of its units (`near`, with `dist` to it).
+- `events` keeps the last 20; an `attack` event carries the `attacker`'s owner id; the mod drops attacks by owner 0 (Gaia, e.g. wild animals biting a hunter) before they reach the file.
 - `enemies` lists the enemy bots from the match setup (`g_InitAttributes.settings.PlayerData`): bot id, difficulty 0 (sandbox) to 5 (very hard; the game stores it as a string, so "3" and 3 both read) and behavior. The program models Petra's pace from the hardest one; without the field it assumes a medium Petra.
 
 `advice.json` (program → mod): `{"v":1,"session":1763250012.5,"match":1763250000000,"lines":[{"seq":17,"kind":"alert","text":"..."}]}`; `kind` is `alert`, `answer` or `tip`. The mod shows only lines whose `match` equals its own, and restarts its seen-`seq` counter when `session` (the program start time) changes, so a restarted program is heard and lines from an earlier match never reappear. The program keeps the last 10 lines.
@@ -108,8 +108,8 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 
 | Rule | Trigger | Cooldown |
 |---|---|---|
-| Under attack | fresh `attack` event (not by attacker 0, Gaia); one alert naming the most-hit target class | 30 s |
-| Enemy army sighted | visible enemy units within 60 m of a building, summed per owner across threat groups, ≥5 units | 60 s per owner |
+| Under attack | fresh `attack` event; one alert naming the most-hit target class | 30 s |
+| Enemy army sighted | one owner's visible enemy units within 150 m of a building, ≥5 units, the nearest within 60 m | 60 s per owner |
 | Housing | `popCap − pop ≤ 2` below the population maximum and fewer than 2 houses under construction | 120 s |
 | Idle workers | ≥3 idle in 2 consecutive snapshots, silent for 60 s after a fight; speaks at once when the count grew by ≥5 (or half), otherwise backs off | 180 s, doubling while the count stands |
 | Floating resources | any resource > 1000 for 30 s; names the priciest affordable option that spends it | 300 s |

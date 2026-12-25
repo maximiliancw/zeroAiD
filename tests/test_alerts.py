@@ -71,21 +71,6 @@ def test_army_needs_size_and_proximity():
     assert "9" in alert.text and "cavalry" in alert.text and "civic center" in alert.text
 
 
-def test_gaia_bites_are_no_enemy_strike():
-    wolf = attack(1, 10) | {"attacker": 0}
-    assert run(fresh(), snap(10, events=[wolf])) == [[]]
-    assert run(fresh(), snap(10, events=[wolf, attack(2, 10)])) == [["attack"]]
-
-
-def test_one_army_split_by_nearest_structure_is_one_army():
-    """The mod keys groups by owner and nearest structure class: 4 + 4 + 4 units are 12."""
-    piece = THREAT | {"count": 4, "classes": {"Infantry": 4}, "dist": 40}
-    pieces = [piece, piece | {"near": "Field", "dist": 20}, piece | {"near": "Tower"}]
-    far = piece | {"count": 9, "dist": 90, "owner": 3}
-    [alert] = fresh().evaluate([snap(10, threats=[*pieces, far])])
-    assert alert.key == "army:2" and "12" in alert.text and "field" in alert.text
-
-
 def test_housing_margin_foundations_and_max():
     assert run(fresh(), snap(10, pop=18, popCap=20)) == [["housing"]]
     assert run(fresh(), snap(10, pop=17, popCap=20)) == [[]]
@@ -301,7 +286,7 @@ def test_consecutive_alerts_vary_wording():
 
 
 def test_minimal_snapshot_raises_nothing():
-    assert Alerts(AlertConfig()).evaluate([{"v": 3, "seq": 1, "time": 0.0, "match": 1}]) == []
+    assert Alerts(AlertConfig()).evaluate([{"v": 4, "seq": 1, "time": 0.0, "match": 1}]) == []
 
 
 def test_old_events_are_not_announced_after_restart():

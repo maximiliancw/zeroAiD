@@ -1,7 +1,10 @@
 import json
+import subprocess
 from pathlib import Path
 
-from zeroaid import service
+import pytest
+
+from zeroaid import cli, service
 from zeroaid.cli import install_mod, main
 
 
@@ -127,6 +130,7 @@ def test_uninstall_works_with_a_broken_config(tmp_path, monkeypatch):
     cfg.write_text("voice = true\n")  # invalid: no [llm]
     monkeypatch.setattr(service, "game_running", lambda: False)
     monkeypatch.setattr(service, "uninstall_service", lambda: [])
+    monkeypatch.setattr(service, "uninstall_hub_service", lambda: [])
     monkeypatch.setattr("zeroaid.cli.game_dir", lambda: tmp_path / "game")
     monkeypatch.setattr("zeroaid.cli.game_config_file", lambda: tmp_path / "user.cfg")
     assert main(["--config", str(cfg), "uninstall"]) == 0
@@ -164,3 +168,139 @@ def test_run_writes_the_review_when_interrupted(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "LOCK_PORT", 47899)
     assert main(["--config", str(write_config(tmp_path)), "run"]) == 0
     assert (tmp_path / "reviews/1.md").is_file()
+
+
+class FakeProc:
+    """Stands in for the Streamlit process: running until waited on."""
+
+    started: list = []
+
+    def __init__(self, cmd, env=None):
+        self.cmd, self.env, self.code = cmd, env, None
+        FakeProc.started.append(self)
+
+    def poll(self):
+        return self.code
+
+    def wait(self):
+        self.code = 0
+        return 0
+
+    def terminate(self):
+        self.code = -15
+
+
+def fake_hub(monkeypatch):
+    FakeProc.started = []
+    opened = []
+    monkeypatch.setattr(cli.subprocess, "Popen", FakeProc)
+    # Nothing listens until the fake Streamlit has been started.
+    monkeypatch.setattr(service, "port_open", lambda port, timeout=0.3: bool(FakeProc.started))
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    return opened
+
+
+def test_hub_starts_streamlit_and_opens_the_browser(tmp_path, monkeypatch, capsys):
+    opened = fake_hub(monkeypatch)
+    config = tmp_path / "config.toml"  # the hub needs no config file to exist
+    assert main(["--config", str(config), "hub"]) == 0
+    (proc,) = FakeProc.started
+    app = proc.cmd[proc.cmd.index("run") + 1]
+    assert proc.cmd == [
+        cli.sys.executable,
+        *("-m", "streamlit", "run", app),
+        *("--server.address", "127.0.0.1", "--server.port", "8521"),
+        *("--server.headless", "true", "--browser.gatherUsageStats", "false"),
+    ]
+    assert Path(app).parts[-3:] == ("zeroaid", "hub", "app.py")
+    assert proc.env["ZEROAID_CONFIG"] == str(config)
+    assert opened == ["http://127.0.0.1:8521"]
+    assert "http://127.0.0.1:8521" in capsys.readouterr().out
+
+
+def test_hub_headless_keeps_the_browser_closed(tmp_path, monkeypatch):
+    opened = fake_hub(monkeypatch)
+    assert main(["--config", str(tmp_path / "c.toml"), "hub", "--headless", "--port", "9000"]) == 0
+    assert "9000" in FakeProc.started[0].cmd
+    assert opened == []
+
+
+def test_hub_reuses_a_hub_that_already_listens(tmp_path, monkeypatch, capsys):
+    opened = fake_hub(monkeypatch)
+    monkeypatch.setattr(service, "port_open", lambda port, timeout=0.3: True)
+    assert main(["--config", str(tmp_path / "c.toml"), "hub"]) == 0
+    assert FakeProc.started == [] and opened == ["http://127.0.0.1:8521"]
+    assert "already running" in capsys.readouterr().out
+
+
+def test_hub_without_streamlit_names_the_extra(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "find_spec", lambda name: None)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("must not start"))
+    for args in (["hub"], ["hub", "--install"]):
+        assert main(["--config", str(tmp_path / "config.toml"), *args]) == 1
+        assert 'uv tool install "zeroaid[hub]"' in capsys.readouterr().out
+
+
+def test_hub_stops_streamlit_on_ctrl_c(tmp_path, monkeypatch):
+    fake_hub(monkeypatch)
+
+    def interrupted(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(FakeProc, "wait", interrupted)
+    assert main(["--config", str(tmp_path / "c.toml"), "hub"]) == 0
+    assert FakeProc.started[0].code == -15
+
+
+def test_hub_install_registers_the_service(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(service, "persistent_exe", lambda: Path("/x/zeroaid"))
+    monkeypatch.setattr(
+        service,
+        "install_hub_service",
+        lambda exe, port: calls.append((exe, port)) or (tmp_path, True),
+    )
+    assert main(["hub", "--install", "--port", "9000"]) == 0
+    assert calls == [(Path("/x/zeroaid"), 9000)]
+    assert "http://127.0.0.1:9000" in capsys.readouterr().out
+
+
+def test_hub_install_needs_a_persistent_exe(monkeypatch, capsys):
+    monkeypatch.setattr(service, "persistent_exe", lambda: None)
+    assert main(["hub", "--install"]) == 1
+    assert "uv tool install" in capsys.readouterr().out
+
+
+def test_hub_uninstall_removes_the_service(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(service, "uninstall_hub_service", lambda: [tmp_path / "hub.plist"])
+    assert main(["hub", "--uninstall"]) == 0
+    assert "Removed" in capsys.readouterr().out
+
+
+def test_uninstall_removes_the_hub_service_too(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(service, "game_running", lambda: False)
+    monkeypatch.setattr(service, "uninstall_service", lambda: [tmp_path / "advisor"])
+    monkeypatch.setattr(service, "uninstall_hub_service", lambda: [tmp_path / "hub"])
+    monkeypatch.setattr("zeroaid.cli.game_dir", lambda: tmp_path / "game")
+    monkeypatch.setattr("zeroaid.cli.game_config_file", lambda: tmp_path / "user.cfg")
+    assert main(["--config", str(tmp_path / "none.toml"), "uninstall"]) == 0
+    out = capsys.readouterr().out
+    assert f"Removed {tmp_path / 'advisor'}" in out and f"Removed {tmp_path / 'hub'}" in out
+
+
+def test_status_shows_the_hub(tmp_path, monkeypatch, capsys):
+    reachable = []
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(service.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    monkeypatch.setattr(service, "port_open", lambda port, timeout=0.3: bool(reachable))
+    monkeypatch.setattr(service, "acquire_lock", lambda: None)
+    monkeypatch.setattr(service, "log_file", lambda: None)
+    assert main(["status"]) == 0
+    assert "Hub: not registered, not reachable at http://127.0.0.1:8521" in capsys.readouterr().out
+    unit = service.hub_service_file()
+    unit.parent.mkdir(parents=True)
+    unit.touch()
+    reachable.append(True)
+    assert main(["status"]) == 0
+    assert "Hub: registered, reachable at http://127.0.0.1:8521" in capsys.readouterr().out

@@ -14,7 +14,12 @@ from pathlib import Path
 from zeroaid.config import config_root
 
 LABEL = "io.github.maximiliancw.zeroaid"
+HUB_LABEL = f"{LABEL}.hub"
+HUB_PORT = 8521  # the analytics hub's default localhost port
 LOCK_PORT = 47816  # a fixed localhost port held while running: a cross-platform lock
+PORT_TIMEOUT = 0.3  # seconds one connection attempt to a localhost port may take
+KILL = ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"]  # Windows: stop the advisor
+HUB_KILL = ["taskkill", "/F", "/T", "/FI", "WINDOWTITLE eq zeroaid hub*"]  # stop the hub only
 IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exits
 ENABLED = re.compile(r'^(mod\.enabledmods\s*=\s*")([^"]*)(")', re.MULTILINE)
 
@@ -90,10 +95,23 @@ def persistent_exe() -> Path | None:
     return Path(found)
 
 
-def log_file(platform: str | None = None, home: Path | None = None) -> Path | None:
+def log_file(
+    platform: str | None = None, home: Path | None = None, name: str = "zeroaid"
+) -> Path | None:
     """The service log on macOS; Linux uses journald, Windows the minimised console window."""
     platform, home = platform or sys.platform, home or Path.home()
-    return home / "Library/Logs/zeroaid.log" if platform == "darwin" else None
+    return home / f"Library/Logs/{name}.log" if platform == "darwin" else None
+
+
+def _launcher(exe: Path, home: Path) -> tuple[Path, str]:
+    """The macOS launcher both agents run. macOS shows background items under the program's file
+    name ("job.sh" in the feasibility test), so it is named zeroAiD."""
+    return home / "Library/Application Support/zeroaid/zeroAiD", f'#!/bin/sh\nexec "{exe}" "$@"\n'
+
+
+def _startup(platform: str, env: Mapping[str, str], home: Path) -> Path:
+    """The Windows startup folder: what is in it runs at login."""
+    return config_root(platform, env, home) / "Microsoft/Windows/Start Menu/Programs/Startup"
 
 
 def service_files(
@@ -111,9 +129,7 @@ def service_files(
     platform, home = platform or sys.platform, home or Path.home()
     env = os.environ if env is None else env
     if platform == "darwin":
-        # macOS shows background items under the program's file name ("job.sh" in the
-        # feasibility test), so the agent runs a launcher named zeroAiD.
-        launcher = home / "Library/Application Support/zeroaid/zeroAiD"
+        launcher, script = _launcher(exe, home)
         log = str(log_file(platform, home))
         plist = {
             "Label": LABEL,
@@ -124,10 +140,10 @@ def service_files(
         }
         return [
             (home / f"Library/LaunchAgents/{LABEL}.plist", plistlib.dumps(plist).decode()),
-            (launcher, f'#!/bin/sh\nexec "{exe}" "$@"\n'),
+            (launcher, script),
         ]
     if platform == "win32":
-        startup = config_root(platform, env, home) / "Microsoft/Windows/Start Menu/Programs/Startup"
+        startup = _startup(platform, env, home)
         return [(startup / "zeroAiD.cmd", f'@echo off\r\nstart "zeroaid" /min "{exe}" run\r\n')]
     units = config_root(platform, env, home) / "systemd/user"
     path_unit = (
@@ -141,39 +157,79 @@ def service_files(
     return [(units / "zeroaid.path", path_unit), (units / "zeroaid.service", service_unit)]
 
 
-def _commands(path: Path, start: bool) -> list[list[str]]:
-    """Commands to (re)load or remove the service whose main file is `path`."""
+def hub_service_files(
+    exe: Path,
+    port: int,
+    platform: str | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> list[tuple[Path, str]]:
+    """The hub's service files; the first is the main file. It starts at login and stays up."""
+    platform, home = platform or sys.platform, home or Path.home()
+    env = os.environ if env is None else env
+    args = ["hub", "--headless", "--port", str(port)]
+    if platform == "darwin":
+        launcher, script = _launcher(exe, home)
+        log = str(log_file(platform, home, "zeroaid-hub"))
+        plist = {
+            "Label": HUB_LABEL,
+            "ProgramArguments": [str(launcher), *args],
+            "RunAtLoad": True,
+            "KeepAlive": True,
+            "StandardOutPath": log,
+            "StandardErrorPath": log,
+        }
+        return [
+            (home / f"Library/LaunchAgents/{HUB_LABEL}.plist", plistlib.dumps(plist).decode()),
+            (launcher, script),
+        ]
+    if platform == "win32":
+        startup = _startup(platform, env, home)
+        cmd = f'@echo off\r\nstart "zeroaid hub" /min "{exe}" {" ".join(args)}\r\n'
+        return [(startup / "zeroAiD Hub.cmd", cmd)]
+    unit = (
+        "[Unit]\nDescription=zeroAiD analytics hub\n\n"
+        f'[Service]\nExecStart="{exe}" {" ".join(args)}\nRestart=on-failure\n\n'
+        "[Install]\nWantedBy=default.target\n"
+    )
+    return [(config_root(platform, env, home) / "systemd/user/zeroaid-hub.service", unit)]
+
+
+def _commands(path: Path, start: bool, enable: str, kill: list[str]) -> list[list[str]]:
+    """Commands to (re)load or remove the service whose main file is `path`.
+
+    `enable` is the systemd unit that is switched on: the path unit of the advisor, the hub's
+    own service. Its name is the service's. `kill` stops the running process on Windows.
+    """
     if sys.platform == "darwin":
         domain = f"gui/{os.getuid()}"
         stop = ["launchctl", "bootout", domain, str(path)]
         return [stop, ["launchctl", "bootstrap", domain, str(path)]] if start else [stop]
     if sys.platform == "win32":
-        # Unverified: assumes the uv tool shim zeroaid.exe parents the Python process.
-        return (
-            [["cmd", "/c", str(path)]]
-            if start
-            else [["taskkill", "/F", "/T", "/IM", "zeroaid.exe"]]
-        )
-    stop = ["systemctl", "--user", "stop", "zeroaid.service"]
+        # Unverified: assumes the uv tool shim zeroaid.exe parents the Python process, and
+        # that the hub is found by its console window title (it must not kill the advisor).
+        return [["cmd", "/c", str(path)]] if start else [kill]
+    stop = ["systemctl", "--user", "stop", f"{Path(enable).stem}.service"]
     if start:
         return [
             ["systemctl", "--user", "daemon-reload"],
             stop,
-            ["systemctl", "--user", "enable", "--now", "zeroaid.path"],
+            ["systemctl", "--user", "enable", "--now", enable],
         ]
-    return [["systemctl", "--user", "disable", "--now", "zeroaid.path"], stop]
+    return [["systemctl", "--user", "disable", "--now", enable], stop]
 
 
-def install_service(exe: Path, watch: Path) -> tuple[Path, bool]:
+def _write_and_load(
+    files: list[tuple[Path, str]], enable: str, kill: list[str]
+) -> tuple[Path, bool]:
     """Write the service files and (re)load them. Returns the main file and whether it loaded."""
-    files = service_files(exe, watch)
     for path, content in files:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="")
         if content.startswith("#!"):
             path.chmod(0o755)  # the macOS launcher must be executable
     main_file = files[0][0]
-    *prepare, start = _commands(main_file, start=True)
+    *prepare, start = _commands(main_file, True, enable, kill)
     for cmd in prepare:
         subprocess.run(cmd, capture_output=True)  # e.g. bootout of a not-loaded agent: harmless
     for _ in range(3):  # launchd may still be tearing down the old definition
@@ -183,12 +239,45 @@ def install_service(exe: Path, watch: Path) -> tuple[Path, bool]:
     return main_file, False
 
 
-def uninstall_service() -> list[Path]:
-    files = [path for path, _ in service_files(Path("zeroaid"), Path("state.json"))]
-    for cmd in _commands(files[0], start=False):
+def install_service(exe: Path, watch: Path) -> tuple[Path, bool]:
+    """Install the advisor service. Returns the main file and whether it loaded."""
+    return _write_and_load(service_files(exe, watch), "zeroaid.path", KILL)
+
+
+def install_hub_service(exe: Path, port: int) -> tuple[Path, bool]:
+    """Install the hub service. Returns the main file and whether it loaded."""
+    return _write_and_load(hub_service_files(exe, port), "zeroaid-hub.service", HUB_KILL)
+
+
+def _remove(files: list[Path], enable: str, kill: list[str]) -> list[Path]:
+    for cmd in _commands(files[0], False, enable, kill):
         subprocess.run(cmd, capture_output=True)
     for path in files:
         path.unlink(missing_ok=True)
     if sys.platform.startswith("linux"):
         subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
     return files
+
+
+def uninstall_service() -> list[Path]:
+    files = [path for path, _ in service_files(Path("zeroaid"), Path("state.json"))]
+    return _remove(files, "zeroaid.path", KILL)
+
+
+def hub_service_file() -> Path:
+    """The hub's main service file."""
+    return hub_service_files(Path("zeroaid"), HUB_PORT)[0][0]
+
+
+def uninstall_hub_service() -> list[Path]:
+    # Only the main file: the macOS launcher is shared with the advisor.
+    return _remove([hub_service_file()], "zeroaid-hub.service", HUB_KILL)
+
+
+def port_open(port: int, timeout: float = PORT_TIMEOUT) -> bool:
+    """Whether something accepts connections on this localhost port."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout).close()
+    except OSError:
+        return False
+    return True

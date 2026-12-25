@@ -4,12 +4,16 @@ import argparse
 import json
 import logging
 import math
+import os
 import shutil
+import subprocess
 import sys
 import time
+import webbrowser
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from importlib.resources import as_file, files
+from importlib.util import find_spec
 from pathlib import Path
 
 from openai import APIConnectionError, APITimeoutError
@@ -67,6 +71,8 @@ STATUS = {
 
 BRIEF_MAX_AGE = 60.0  # seconds of game time
 TIP_AFTER_ALERT = 30.0  # game seconds of quiet after an alert before a tip is worth asking for
+HUB_START_TIMEOUT = 30.0  # seconds the hub gets to accept connections
+HUB_MISSING = 'The hub needs Streamlit, which is an optional extra: uv tool install "zeroaid[hub]"'
 
 
 class Runner:
@@ -352,7 +358,7 @@ def uninstall(path: Path) -> int:
     except ValueError:  # invalid TOML or config; a broken config must not block removal
         cfg = None
     user_cfg = cfg.user_cfg() if cfg else game_config_file()
-    for file in service.uninstall_service():
+    for file in service.uninstall_service() + service.uninstall_hub_service():
         print(f"Removed {file}")
     if user_cfg.exists():
         service.update_user_cfg(user_cfg, on=False)
@@ -369,6 +375,12 @@ def status() -> int:
         lock.close()
     print(f"Service: {'registered' if file.exists() else 'not registered'} ({file})")
     print(f"Advisor: {'idle, starts with the next match' if lock else 'running'}")
+    hub_file = service.hub_service_file()
+    print(
+        f"Hub: {'registered' if hub_file.exists() else 'not registered'}, "
+        f"{'reachable' if service.port_open(service.HUB_PORT) else 'not reachable'} "
+        f"at http://127.0.0.1:{service.HUB_PORT}"
+    )
     if (log := service.log_file()) and log.exists():
         print(f"Last log lines ({log}):")
         with log.open(errors="replace") as f:
@@ -376,6 +388,63 @@ def status() -> int:
     elif sys.platform.startswith("linux"):
         print("Log: journalctl --user -u zeroaid -n 20")
     return 0
+
+
+def wait_for_port(port: int, proc: subprocess.Popen, timeout: float = HUB_START_TIMEOUT) -> bool:
+    """Poll until the hub accepts connections; False if it exits or times out first."""
+    deadline = time.monotonic() + timeout
+    while proc.poll() is None and time.monotonic() < deadline:
+        if service.port_open(port):
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def hub(path: Path, port: int, headless: bool, install: bool, uninstall: bool) -> int:
+    """Run the analytics hub (Streamlit) in the foreground, or manage its login service."""
+    url = f"http://127.0.0.1:{port}"
+    if uninstall:
+        for file in service.uninstall_hub_service():
+            print(f"Removed {file}")
+        return 0
+    if find_spec("streamlit") is None:  # the service would fail at login: refuse to install it
+        print(HUB_MISSING)
+        return 1
+    if install:
+        exe = service.persistent_exe()
+        if exe is None:
+            print("Install zeroaid permanently first: uv tool install zeroaid")
+            return 1
+        file, loaded = service.install_hub_service(exe, port)
+        print(f"Service {'loaded' if loaded else 'written but not loaded'}: {file}")
+        print(f"The hub runs at login: {url}")
+        return 0 if loaded else 1
+    if service.port_open(port):  # the login service, or an earlier run: Streamlit could not bind
+        print(f"Hub already running: {url}", flush=True)
+        if not headless:
+            webbrowser.open(url)
+        return 0
+    with as_file(files("zeroaid") / "hub" / "app.py") as app:
+        cmd = [
+            sys.executable,
+            *("-m", "streamlit", "run", str(app)),
+            *("--server.address", "127.0.0.1", "--server.port", str(port)),
+            *("--server.headless", "true", "--browser.gatherUsageStats", "false"),
+        ]
+        proc = subprocess.Popen(cmd, env={**os.environ, "ZEROAID_CONFIG": str(path)})
+        try:
+            if wait_for_port(port, proc):
+                print(f"Hub: {url}", flush=True)
+                if not headless:
+                    webbrowser.open(url)
+            else:
+                print("The hub did not start; see its output above.", flush=True)
+                proc.terminate()
+            return proc.wait()
+        finally:
+            if proc.poll() is None:  # Ctrl-C: stop Streamlit, then leave
+                proc.terminate()
+                proc.wait()
 
 
 def show_review(folder: Path) -> int:
@@ -412,6 +481,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("install", help="install the mod, enable it and start the advisor with matches")
     sub.add_parser("uninstall", help="remove the service, the mod and its game config entry")
     sub.add_parser("status", help="show whether the advisor runs, and its last log lines")
+    hub_parser = sub.add_parser("hub", help="open the analytics hub (local web app)")
+    hub_parser.add_argument(
+        "--port",
+        type=int,
+        default=service.HUB_PORT,
+        help=f"listen port (default {service.HUB_PORT})",
+    )
+    hub_parser.add_argument("--headless", action="store_true", help="do not open the browser")
+    hub_mode = hub_parser.add_mutually_exclusive_group()
+    hub_mode.add_argument("--install", action="store_true", help="start the hub at login")
+    hub_mode.add_argument("--uninstall", action="store_true", help="remove the hub's login service")
     sub.add_parser("review", help="print the review of the last finished match")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
@@ -429,6 +509,8 @@ def main(argv: list[str] | None = None) -> int:
             return uninstall(path)
         if args.command == "status":
             return status()
+        if args.command == "hub":
+            return hub(path, args.port, args.headless, args.install, args.uninstall)
         if args.command == "review":
             return show_review(review.folder(path))
         if not path.exists():

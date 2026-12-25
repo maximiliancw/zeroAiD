@@ -206,15 +206,17 @@ def previous(folder: Path, suffix: str, match: int | None) -> Iterator[Path]:
             break
 
 
+def load(path: Path) -> Stats | None:
+    """One saved `<match>.commands.json`; None when it is missing, torn or from an older shape."""
+    try:
+        return Stats(**json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return None  # not worth failing the review over
+
+
 def history(folder: Path, match: int) -> list[Stats]:
     """The previous matches' stats, newest first, for the trend line."""
-    out = []
-    for path in previous(folder, "commands.json", match):
-        try:
-            out.append(Stats(**json.loads(path.read_text(encoding="utf-8"))))
-        except (OSError, ValueError, TypeError):
-            continue  # a torn or older file is not worth failing the review over
-    return out
+    return [s for path in previous(folder, "commands.json", match) if (s := load(path))]
 
 
 def stats_for(game: Path | None, folder: Path, match: int) -> Stats | None:

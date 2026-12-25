@@ -46,7 +46,7 @@ def _checkpoints(samples: Sequence[dict], earlier: Sequence[Sequence[dict]]) -> 
     return f"- Population {', '.join(parts)}." if parts else None
 
 
-def _loss(samples: Sequence[dict]) -> tuple[dict, dict] | None:
+def biggest_loss(samples: Sequence[dict]) -> tuple[dict, dict] | None:
     """The biggest fall in population within LOSS_WINDOW: the raid the player should read about."""
     best, most = None, LOSS_MIN - 1
     for i, a in enumerate(samples):
@@ -79,7 +79,7 @@ def render(
     ]
     if checkpoints := _checkpoints(samples, earlier):
         lines.append(checkpoints)
-    if loss := _loss(samples):
+    if loss := biggest_loss(samples):
         a, b = loss
         lines.append(
             f"- Biggest loss: {a['pop'] - b['pop']} units between {mmss(a['time'])} and"
@@ -121,7 +121,7 @@ def _load(line: str) -> dict | None:
     return sample if isinstance(sample, dict) and SAMPLE_KEYS <= sample.keys() else None
 
 
-def _samples(path: Path) -> list[dict]:
+def read_samples(path: Path) -> list[dict]:
     """The readable samples of one match, by time; a missing file is an empty match."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -167,10 +167,10 @@ class Review:
     def _earlier(self) -> list[list[dict]]:
         """The previous matches' samples, newest first, for the opening checkpoints."""
         paths = commands.previous(self.folder, "jsonl", self.match)
-        return [rows for path in paths if (rows := _samples(path))]
+        return [rows for path in paths if (rows := read_samples(path))]
 
     def _last_time(self) -> float | None:
-        samples = _samples(self._path("jsonl"))
+        samples = read_samples(self._path("jsonl"))
         return samples[-1]["time"] if samples else None
 
     def _append(self, sample: dict) -> None:
@@ -198,7 +198,7 @@ class Review:
         """Render the current match's review; None while it has no samples."""
         if self.match is None:
             return None
-        samples = _samples(self._path("jsonl"))
+        samples = read_samples(self._path("jsonl"))
         if not samples:
             return None
         path = self._path("md")

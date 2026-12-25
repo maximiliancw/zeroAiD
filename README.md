@@ -17,6 +17,20 @@ model sees carries Petra's own pace at the match's difficulty and what Petra's r
 built by now in the player's place, so the tips teach the player to match the bot, then beat it.
 The mod does nothing in multiplayer.
 
+## Analytics hub
+
+`zeroaid hub` opens a local web app (Streamlit) built from the files the advisor already keeps
+beside the config. Streamlit is an optional extra: install with `uv tool install "zeroaid[hub]"`
+to have it (the advisor alone stays small). The hub shows a dashboard of your trends across
+matches, insights with advice for the next match, a filterable table of all matches, a detail
+page per match (population over time, the review, command stats, what the advisor said) and a
+log of every tip and answer. It runs only on `127.0.0.1` (port 8521, `--port` changes it), reads
+those files and never calls the language model.
+
+`zeroaid hub --install` keeps it running as a login service (like the advisor, it needs
+`uv tool install zeroaid`); `zeroaid hub --uninstall` removes it, and so does `zeroaid
+uninstall`. `zeroaid status` shows whether the hub is registered and reachable.
+
 ## Install
 
 1. Install [uv](https://docs.astral.sh/uv/), then `uv tool install zeroaid`.
@@ -31,7 +45,8 @@ The mod does nothing in multiplayer.
 
 `zeroaid status` shows whether the advisor runs and its last log lines; `zeroaid review`
 prints the review of the last finished match (written to `reviews/<match>.md` beside the
-config); `zeroaid uninstall` removes the service, the mod and its entry in the game's config.
+config); `zeroaid uninstall` removes the services (advisor and hub), the mod and its entry in
+the game's config.
 After changing the advisor config, run `zeroaid install` again to restart it (on Windows: log
 out and in).
 

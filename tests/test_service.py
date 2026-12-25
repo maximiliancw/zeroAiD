@@ -2,7 +2,13 @@ import plistlib
 from pathlib import Path
 
 from zeroaid import service
-from zeroaid.service import acquire_lock, enable_mod, service_files, update_user_cfg
+from zeroaid.service import (
+    acquire_lock,
+    enable_mod,
+    hub_service_files,
+    service_files,
+    update_user_cfg,
+)
 
 HOME = Path("/home/u")
 EXE = Path("/home/u/.local/bin/zeroaid")
@@ -126,3 +132,77 @@ def test_exe_inside_uv_cache_is_not_persistent(monkeypatch, tmp_path):
     assert service.persistent_exe() is None
     monkeypatch.setattr(service, "uv_cache_dir", lambda: tmp_path / "elsewhere")
     assert service.persistent_exe() == exe
+
+
+def test_macos_hub_agent_runs_at_login_and_stays_up():
+    (path, content), (launcher, script) = hub_service_files(EXE, 9000, "darwin", {}, HOME)
+    assert path == HOME / "Library/LaunchAgents/io.github.maximiliancw.zeroaid.hub.plist"
+    assert launcher == service_files(EXE, WATCH, "darwin", {}, HOME)[1][0]  # shared launcher
+    assert f'exec "{EXE}" "$@"' in script
+    plist = plistlib.loads(content.encode())
+    assert plist["Label"] == "io.github.maximiliancw.zeroaid.hub"
+    assert plist["ProgramArguments"] == [str(launcher), "hub", "--headless", "--port", "9000"]
+    assert plist["RunAtLoad"] is True and plist["KeepAlive"] is True
+    assert plist["StandardOutPath"] == str(HOME / "Library/Logs/zeroaid-hub.log")
+
+
+def test_linux_hub_unit_restarts_on_failure():
+    [(path, text)] = hub_service_files(EXE, 9000, "linux", {}, HOME)
+    assert path == HOME / ".config/systemd/user/zeroaid-hub.service"
+    assert f'ExecStart="{EXE}" hub --headless --port 9000' in text
+    assert "Restart=on-failure" in text and "WantedBy=default.target" in text
+
+
+def test_windows_hub_starts_at_login_in_a_minimised_window():
+    [(path, content)] = hub_service_files(EXE, 9000, "win32", {"APPDATA": "/ad"}, HOME)
+    assert path == Path("/ad/Microsoft/Windows/Start Menu/Programs/Startup/zeroAiD Hub.cmd")
+    assert f'start "zeroaid hub" /min "{EXE}" hub --headless --port 9000' in content
+
+
+def test_install_hub_service_writes_and_enables_the_unit(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(service.sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda cmd, **kw: calls.append(cmd) or type("R", (), {"returncode": 0}),
+    )
+    file, loaded = service.install_hub_service(EXE, 9000)
+    assert loaded and file == tmp_path / "cfg/systemd/user/zeroaid-hub.service"
+    assert "hub --headless --port 9000" in file.read_text()
+    assert calls[-1] == ["systemctl", "--user", "enable", "--now", "zeroaid-hub.service"]
+    assert ["systemctl", "--user", "stop", "zeroaid-hub.service"] in calls
+
+
+def test_uninstall_hub_service_removes_only_its_own_file(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(service.sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(service.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    plist, launcher = (p for p, _ in hub_service_files(EXE, 9000, "darwin", {}, tmp_path))
+    for f in (plist, launcher):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
+    assert service.uninstall_hub_service() == [plist]
+    assert not plist.exists() and launcher.exists()  # the advisor still needs the launcher
+    assert calls[0][:2] == ["launchctl", "bootout"] and calls[0][-1] == str(plist)
+
+
+def test_windows_hub_uninstall_spares_the_advisor(monkeypatch):
+    calls = record_uninstall(monkeypatch, "win32")
+    assert ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"] in calls
+    monkeypatch.setattr(service.sys, "platform", "win32")
+    hub_calls = []
+    monkeypatch.setattr(service.subprocess, "run", lambda cmd, **kw: hub_calls.append(cmd))
+    service.uninstall_hub_service()
+    assert hub_calls == [["taskkill", "/F", "/T", "/FI", "WINDOWTITLE eq zeroaid hub*"]]
+
+
+def test_port_open_is_false_when_the_connection_fails(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(service.socket, "create_connection", refuse)
+    assert not service.port_open(8521)

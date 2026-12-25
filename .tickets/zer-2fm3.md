@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # Alert rules
 
-Plan task 4 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 4 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

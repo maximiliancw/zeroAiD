@@ -27,9 +27,9 @@ page per match (population over time, the review, command stats, what the adviso
 log of every tip and answer. It runs only on `127.0.0.1` (port 8521, `--port` changes it), reads
 those files and never calls the language model.
 
-`zeroaid hub --install` keeps it running as a login service (like the advisor, it needs
-`uv tool install zeroaid`); `zeroaid hub --uninstall` removes it, and so does `zeroaid
-uninstall`. `zeroaid status` shows whether the hub is registered and reachable.
+`zeroaid hub --install` keeps it running as a login service (like the advisor, it needs the
+`uv tool install`, here with the `[hub]` extra); `zeroaid hub --uninstall` removes it, and so does
+`zeroaid uninstall`. `zeroaid status` shows whether the hub is registered and reachable.
 
 ## Install
 
@@ -89,11 +89,14 @@ Local, e.g. `llama-server` for the model and `mlx-audio` (macOS) or `speaches` f
 
 Text only: set `voice = false` at the top and leave out `[stt]` and `[tts]`.
 
-Other keys: `mode` (`"advisor"` default, `"coach"` or `"teacher"`), `tip_interval` in game
-seconds (optional; it overrides the mode's pace, which is 180 for advisor and teacher and 90 for
-coach), `game_dir` if 0 A.D. keeps its user data elsewhere, and `[alerts]` thresholds: the
-fields of `AlertConfig` in `src/zeroaid/config.py` (cooldowns, `army_min_units`,
-`army_max_dist`, `idle_min`, `float_threshold`, ...), each with its default.
+Other keys: `mode` (`"advisor"` default, `"coach"` or `"teacher"`); `tip_interval` in game
+seconds, overriding the mode's pace (180 for advisor and teacher, 90 for coach);
+`civ_brief = false` to skip the spoken summary of your civilization's bonuses at match start;
+`llm_timeout` for spoken answers, `tip_timeout` for tips and the civ brief, `audio_timeout` for
+speech, all in seconds; `game_dir` if 0 A.D. keeps its user data elsewhere. `[alerts]` takes the
+fields of `AlertConfig` (cooldowns, `army_min_units`, `army_max_dist`, `idle_min`,
+`float_threshold`, ...). The defaults are those of `Config` and `AlertConfig` in
+`src/zeroaid/config.py`.
 Each endpoint can name its key variable with `api_key_env`, or on macOS a keychain entry with
 `api_key_keychain` (created with `security add-generic-password -s <name> -w`). The keychain is
 read once per entry and then remembered, and a read that takes longer than 10 s fails.
@@ -114,6 +117,8 @@ after the model has finished thinking.
 DeepSeek thinks by default, at high effort. Set `answer_effort` and `tip_effort` under `[llm]`
 (`"off"`, `"low"`, `"high"` or `"max"`) to choose per request kind, e.g. `"low"` for spoken
 answers and `"high"` for tips, which nobody waits for. Leave them out for other providers.
+DeepSeek's speech tools are not OpenAI-compatible: set `api = "deepseek"` under `[stt]` and
+`[tts]`; `model` is not needed.
 
 ## Privacy
 
@@ -122,11 +127,13 @@ leave your machine, except as requests to the endpoints you configure.
 
 ## Development
 
-    uv run pytest && uv run ruff check && uv run ty check
+    uv run pytest && uv run ruff format --check && uv run ruff check && uv run ty check
     uv run python scripts/acceptance.py   # macOS, launches the game
 
-`uv tool install --editable .` installs the working copy as the `zeroaid` command, which
-`zeroaid install` registers.
+`prek install` runs the lint, format and type checks as git hooks. `uv tool install --editable .`
+installs the working copy as the `zeroaid` command, which `zeroaid install` registers. After a
+change under `src/zeroaid/mod/`, close the game and run `zeroaid install-mod`.
+`zeroaid record <file>` captures the snapshot fixtures in `tests/`.
 
 ## License
 

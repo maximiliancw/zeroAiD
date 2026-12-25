@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # Project scaffold and configuration
 
-Plan task 1 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 1 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

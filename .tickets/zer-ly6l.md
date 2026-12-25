@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # Advisor LLM calls
 
-Plan task 6 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 6 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

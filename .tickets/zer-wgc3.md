@@ -11,9 +11,8 @@ parent: zer-qy6j
 ---
 # Docs and manual end-to-end check (install, talk key, auto-start)
 
-Plan task 11 in docs/superpowers/plans/zeroaid-v1.md
+Design: docs/superpowers/specs/zeroaid-v1-design.md
 
 ## Acceptance Criteria
 
-Task 11 Step 4 checklist passes on macOS
-
+The manual checklist in docs/superpowers/specs/zeroaid-v1-design.md (Testing and acceptance) passes on macOS.

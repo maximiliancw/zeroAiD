@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # 0 A.D. mod, install-mod, record, acceptance check
 
-Plan task 3 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 3 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

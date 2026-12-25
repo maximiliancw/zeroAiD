@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # Voice: speech queue, push-to-talk, STT/TTS
 
-Plan task 7 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 7 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

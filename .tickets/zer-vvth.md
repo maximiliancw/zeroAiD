@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # install/uninstall/status, on-demand service (zeroAiD), single-instance lock
 
-Plan task 10 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 10 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

@@ -19,8 +19,7 @@ The first real match with v1 showed:
    from the player's options that the player can pay for now, or says what to gather for it.
 2. **Enemy-aware:** advice uses the enemy units the player has seen, never units under fog.
 3. **Plan-driven:** the advisor keeps a short running plan and judges progress against it.
-4. **Modes:** coach, advisor and teacher, chosen in the config or by voice in the match.
-   Default: advisor.
+4. **Modes:** coach, advisor and teacher, chosen in the config. Default: advisor.
 
 ## Non-goals
 
@@ -74,13 +73,11 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
 - The line format was chosen over `response_format` JSON (never tried): it works with
   thinking enabled and with any OpenAI-style server, and nothing in Python needs the fields.
 
-**Modes.** Config: `mode = "advisor"` (default) and `ask_mode = true`. With `ask_mode`, the
-advisor asks at match start: "Which mode, Your Highness: coach, advisor or teacher?"
+**Modes.** Config: `mode = "advisor"` (default). A mode changes only prompt text and the tip
+interval; there is no separate code path.
 
-- The player's first utterance, and later any utterance containing "coach mode", "advisor mode"
-  or "teacher mode", is keyword-matched without an LLM call. The switch is confirmed by voice
-  and in chat. An utterance that matches no mode is handled as a normal question.
-- A mode changes only prompt text and the tip interval; there is no separate code path.
+Choosing the mode by voice (`ask_mode`: a question at match start, keyword switching on "coach
+mode" and the like) was dropped.
 
 | Mode | Tips | Answers |
 |---|---|---|
@@ -120,7 +117,6 @@ wood fell most". Own economy only, no extra LLM call.
 - A tip reply without a usable `PLAN:` line: keep the previous plan, log the raw reply, speak
   the tip text if present. A plan failure never stops the advisor.
 - v1 snapshot: no cost or enemy blocks; the report says costs are unknown.
-- Unrecognized mode word: treated as a question.
 
 ## Testing
 
@@ -131,7 +127,7 @@ One runnable check per part, offline, from recorded snapshots:
 2. Enemy memory (not implemented in v1): largest count and last-seen time across snapshots; reset on a new match.
 3. Report: `affordable` versus `need X`; concrete resource alert; v1 fallback.
 4. Plan: a `PLAN:` line updates the plan; a reply without one keeps it.
-5. Modes: keyword matching and tip interval per mode.
+5. Modes: prompt text and tip interval per mode.
 6. Economy growth: steady income stays silent; a 25%+ drop fires once and respects the
    cooldown; a drop during a fight stays silent; snapshots without `gathered` change nothing.
 
@@ -143,6 +139,6 @@ Five merge requests, each playable on its own:
    **1b. Economy growth:** `gathered` in the mod, income line in the report, slowdown alert.
 2. **Enemy memory (not implemented in v1):** `seen` in the mod, memory in Python, report block.
 3. **Plan:** structured tip reply, plan in the report.
-4. **Modes:** config, spoken choice at match start, prompt and interval per mode.
+4. **Modes:** config, prompt and interval per mode.
 
 A real match follows each merge request before the next one starts.

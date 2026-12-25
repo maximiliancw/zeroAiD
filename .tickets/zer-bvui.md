@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # run and check commands, README, LICENSE
 
-Plan task 8 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 8 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

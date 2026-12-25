@@ -10,5 +10,5 @@ assignee: maximiliancw
 ---
 # zeroAiD v1
 
-Plan: docs/superpowers/plans/zeroaid-v1.md
+Design: docs/superpowers/specs/zeroaid-v1-design.md
 

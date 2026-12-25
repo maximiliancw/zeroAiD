@@ -90,14 +90,19 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 
 | Module | Responsibility |
 |---|---|
-| `cli.py` | `zeroaid run`, `install`, `uninstall`, `status`, `check`, `install-mod`, `record` |
+| `cli.py` | the `zeroaid` subcommands (`zeroaid --help`) and the match loop |
 | `service.py` | Login-service files per OS, enabling the mod in the game's `user.cfg`, single-instance lock |
 | `config.py` | TOML config (pydantic, unknown keys rejected): LLM, STT, TTS endpoints (`base_url`, `model`, `api_key_env`, `api_key_keychain` read once per item with a 10 s timeout, `reasoning`), voice on/off, mode, tip interval, alert thresholds; OS-specific 0 A.D. user data path |
 | `bridge.py` | Poll `state.json`, keep the last N snapshots, write `advice.json` atomically, detect stale/paused game and match changes |
 | `alerts.py` | Rule functions over snapshot history, each with a cooldown; templated text with 2–3 variants |
 | `digest.py` | Snapshot history → compact Markdown (current state, 3-minute trends, recent alerts, options) |
 | `advisor.py` | OpenAI SDK chat calls for questions and proactive tips; streaming answers split into sentences |
-| `voice.py` | push-to-talk recording driven by `talk.json`, `sounddevice` capture/playback, OpenAI-compatible `/v1/audio/transcriptions` and `/v1/audio/speech`, priority speech queue |
+| `voice.py` | push-to-talk recording driven by `talk.json`, `sounddevice` capture/playback, OpenAI-compatible `/v1/audio/transcriptions` and `/v1/audio/speech` (or DeepSeek's speech tools with `api = "deepseek"`), priority speech queue |
+| `modes.py` | The three advisor modes: prompt text and tip pace |
+| `pace.py` | Petra's own rules, ported from the game's AI, as the yardstick in the report |
+| `review.py` | Post-match review: samples per 30 game seconds and a Markdown review beside the config |
+| `commands.py` | Command-chain statistics from the match's replay `commands.txt` |
+| `hub/` | The analytics hub over those files (see `zeroaid-hub-design.md`) |
 
 ### Alert rules (defaults, configurable)
 
@@ -174,17 +179,17 @@ Each LLM call logs one line: match time, call type, latency, tokens in/out, `NON
   3. a line written to `advice.json` is acknowledged;
   4. the game's `interestinglog.html` contains no `ERROR` lines from the mod;
   5. the median `buildMs` stays below 20 ms.
-- Manual checklist: after `zeroaid install` and a re-login, opening 0 A.D. and starting a skirmish gives alerts without starting anything else; holding `Ä` records a question, also in fullscreen; `Ä` typed into the chat box does not record; multiplayer disable message appears in a hosted LAN game.
+- Manual checklist (macOS; ticket `zer-wgc3`):
+  1. With the endpoints up and `uv tool install --editable .` done, `zeroaid check` from a plain shell: all `PASS`.
+  2. 0 A.D. closed, `zeroaid install`, then `zeroaid status`: registered, idle; the login item is named "zeroAiD".
+  3. Open 0 A.D. normally, start a skirmish against Petra: `status` shows running within seconds, alerts appear in chat without starting anything else. Quit to the menu: `status` shows idle again a minute later; another match wakes it.
+  4. Hold `Ä` and ask a question: macOS asks for the microphone once, then a spoken answer and one chat line. Also in fullscreen.
+  5. Type a word containing `ä` into the chat: no recording, no reply.
+  6. `zeroaid run` in a terminal: refused, already running.
+  7. Stop the LLM server mid-match and ask again: the unavailable notice once, then the cannot-answer reply; alerts keep coming.
+  8. Host a LAN game: the multiplayer disable message appears, nothing is exported.
+  9. `zeroaid uninstall`: `status` says not registered; `mod.enabledmods` in `user.cfg` no longer lists `zeroaid`.
 - CI: lint, type check and pytest on every push, added once the public GitHub remote exists (separate work item).
-
-## Repository layout
-
-```
-src/zeroaid/        cli.py, config.py, bridge.py, alerts.py, digest.py, advisor.py, voice.py, service.py
-src/zeroaid/mod/zeroaid/  mod.json, gui/session/zeroaid.js
-scripts/            acceptance.py (local only, launches the game)
-tests/              test_alerts.py, test_digest.py, fixtures/
-```
 
 ## Resolved points (checked against 0.28.0 game scripts)
 

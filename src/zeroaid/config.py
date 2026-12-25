@@ -108,7 +108,7 @@ class Config(BaseModel):
     tip_interval: float | None = None
     civ_brief: bool = True  # speak the civilization's bonuses and technologies once at match start
     llm_timeout: float = 15
-    # Every non-streamed request (tips, the civ brief, `zeroaid check`): the whole answer
+    # Every non-streamed request (tips, the civ brief): the whole answer
     # arrives at once, after the model has finished thinking at high effort.
     tip_timeout: float = 40
     audio_timeout: float = 10

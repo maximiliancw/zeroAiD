@@ -10,7 +10,7 @@ assignee: maximiliancw
 ---
 # Analytics hub: local Streamlit app over recorded matches and the advisor log
 
-Plan: docs/superpowers/plans/zeroaid-hub.md
+Plan: docs/superpowers/specs/zeroaid-hub-design.md
 
 ## Acceptance Criteria
 

@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # In-game push-to-talk (talk key, talk.json)
 
-Plan task 9 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 9 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

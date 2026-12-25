@@ -1,8 +1,4 @@
-"""The three advisor modes: prompt text and tip pace, nothing else.
-
-A mode changes only these two things, so the voice switch the design spec asks for later
-(`match_mode`) needs nothing beyond picking a different spec.
-"""
+"""The three advisor modes: prompt text and tip pace, nothing else."""
 
 from dataclasses import dataclass
 from typing import Literal

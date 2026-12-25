@@ -11,7 +11,7 @@ parent: zer-qy6j
 ---
 # Game digest
 
-Plan task 5 in docs/superpowers/plans/zeroaid-v1.md
+Plan task 5 (plan since removed, see git history of docs/superpowers/plans/zeroaid-v1.md)
 
 ## Acceptance Criteria
 

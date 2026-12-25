@@ -1,6 +1,6 @@
 ---
 id: zer-mahe
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-25T18:54:37Z

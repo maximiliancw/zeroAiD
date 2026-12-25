@@ -1,6 +1,6 @@
 ---
 id: zer-vvth
-status: open
+status: closed
 deps: [zer-s47n]
 links: []
 created: 2026-11-16T12:25:37Z

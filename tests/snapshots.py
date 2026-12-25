@@ -1,9 +1,9 @@
-"""Build v1 snapshots (pass v=2 and dict options for v2). Fields mirror the state.json contract."""
+"""Build current-version snapshots. Fields mirror the state.json contract."""
 
 
 def snap(t: float, **fields) -> dict:
     base = {
-        "v": 1,
+        "v": 3,
         "seq": int(t * 10),
         "time": float(t),
         "match": 1,
@@ -18,7 +18,7 @@ def snap(t: float, **fields) -> dict:
         "own": {"units": {"Civilian": 6, "Infantry": 4}, "buildings": {"CivCentre": 1}},
         "foundations": {},
         "researching": [],
-        "options": {"build": ["House"], "train": ["Hoplite"]},
+        "options": {"build": {"House": {}}, "train": {"Hoplite": {}}, "oneOff": []},
         "nextPhase": None,
         "threats": [],
         "events": [],
@@ -29,11 +29,11 @@ def snap(t: float, **fields) -> dict:
 
 
 def economy(until: float, rate, step: float = 2, **fields) -> list[dict]:
-    """v2 snapshots every step s up to until; food and wood are gathered at rate(t) per minute."""
+    """Snapshots every step s up to until; food and wood are gathered at rate(t) per minute."""
     out, total, t = [], 0.0, 0.0
     while t <= until:
         gathered = {"food": total, "wood": total, "stone": 0, "metal": 0, "vegetarianFood": total}
-        out.append(snap(t, v=2, gathered=gathered, **fields))
+        out.append(snap(t, gathered=gathered, **fields))
         total += rate(t) * step / 60
         t += step
     return out

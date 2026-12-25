@@ -1,7 +1,6 @@
 """zeroaid command line."""
 
 import argparse
-import json
 import logging
 import math
 import os
@@ -26,7 +25,6 @@ from zeroaid.bridge import Bridge
 from zeroaid.config import (
     Config,
     config_path,
-    exchange_dir,
     game_config_file,
     game_dir,
     load,
@@ -43,20 +41,6 @@ def install_mod(game: Path) -> Path:
     with as_file(files("zeroaid") / "mod" / "zeroaid") as source:
         shutil.copytree(source, target, dirs_exist_ok=True)
     return target
-
-
-def record(bridge: Bridge, out: Path) -> None:
-    """Append every new snapshot to a JSONL file until interrupted."""
-    out.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with out.open("a", encoding="utf-8") as f:
-        while True:
-            if snap := bridge.poll():
-                count += 1
-                f.write(json.dumps(snap) + "\n")
-                f.flush()
-                print(f"[{count}] seq={snap.get('seq')} time={snap.get('time')}", flush=True)
-            time.sleep(0.5)
 
 
 UNAVAILABLE = "The advisor is unavailable, Your Highness. Alerts continue."
@@ -89,7 +73,7 @@ class Runner:
         self.bridge = bridge or Bridge(cfg.exchange_dir())
         reviews_dir = reviews_dir or review.folder(config_path())
         log_path = reviews_dir.parent / "advisor.jsonl"  # beside the config, as the hub reads
-        self.review = review.Review(reviews_dir, cfg.game_dir or game_dir())
+        self.review = review.Review(reviews_dir, cfg.game())
         self.advisor = advisor or Advisor(
             cfg.llm, cfg.llm_timeout, log_path, tip_timeout=cfg.tip_timeout, mode=cfg.mode
         )
@@ -106,12 +90,12 @@ class Runner:
         self._failing = False
         self._last_error = -math.inf
 
-    def say(self, kind: str, text: str, chat: bool = True, speak: bool = True) -> None:
+    def say(self, kind: str, text: str, chat: bool = True) -> None:
         # One sentence per chat line: three sentences in one block go unread mid-fight.
         show = (
             (lambda: self.bridge.post(kind, "\n".join(SENTENCE_END.split(text)))) if chat else None
         )
-        if speak and self.speech:
+        if self.speech:
             self.speech.put(kind, text, show)  # chat follows the speech, not the request
         elif show:
             show()
@@ -152,9 +136,7 @@ class Runner:
             self.next_tip = snap["time"] + self.cfg.tip_seconds
             if (sig := digest.signature(snap)) != self.tip_sig:
                 self.tip_sig = sig
-                report = digest.render(
-                    self.bridge.history, list(self.recent), self.bridge.history[-1].get("hotkeys")
-                )
+                report = digest.render(self.bridge.history, list(self.recent))
                 self.pool.submit(self.tip, report, snap["time"])
 
     def tip(self, report: str, game_time: float) -> None:
@@ -178,7 +160,7 @@ class Runner:
             nonlocal spoken
             if spoken:  # a retry after a mid-stream drop would say the opening twice
                 return True
-            report = digest.render(history, list(self.recent), history[-1].get("hotkeys"))
+            report = digest.render(history, list(self.recent))
             for sentence in self.advisor.answer(question, report, history[-1]["time"]):
                 self.say("answer", sentence)
                 spoken = True
@@ -296,7 +278,7 @@ def _enabled(path: Path) -> tuple[bool, str]:
 
 
 def check(cfg: Config) -> int:
-    folder = cfg.game_dir or game_dir()
+    folder = cfg.game()
     results = [
         ("0 A.D. mods folder", (folder / "mods").is_dir(), str(folder / "mods")),
         (
@@ -354,7 +336,7 @@ def install(path: Path) -> int:
     if exe is None:
         print("Install zeroaid permanently first: uv tool install zeroaid")
         return 1
-    print(f"Mod installed to {install_mod(cfg.game_dir or game_dir())}")
+    print(f"Mod installed to {install_mod(cfg.game())}")
     service.update_user_cfg(cfg.user_cfg(), on=True)
     print(f"Mod enabled in {cfg.user_cfg()}")
     watch = cfg.exchange_dir() / "state.json"
@@ -378,14 +360,14 @@ def uninstall(path: Path) -> int:
         print(f"Removed {file}")
     if user_cfg.exists():
         service.update_user_cfg(user_cfg, on=False)
-    game = (cfg.game_dir if cfg else None) or game_dir()
+    game = cfg.game() if cfg else game_dir()
     shutil.rmtree(game / "mods" / "zeroaid", ignore_errors=True)
     print("Removed the mod and its entry in the game's config. Your advisor config stays.")
     return 0
 
 
 def status() -> int:
-    file = service.service_files(Path("zeroaid"), Path("state.json"))[0][0]
+    file = service.service_file()
     lock = service.acquire_lock()
     if lock:
         lock.close()
@@ -477,7 +459,7 @@ def show_review(folder: Path) -> int:
 
 
 def _game_folder(path: Path) -> Path:
-    return (load(path).game_dir if path.exists() else None) or game_dir()
+    return load(path).game() if path.exists() else game_dir()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -487,8 +469,6 @@ def main(argv: list[str] | None = None) -> int:
     run_parser = sub.add_parser("run", help="advise during single-player matches")
     sub.add_parser("check", help="test endpoints, permissions and the mod install")
     sub.add_parser("install-mod", help="copy the zeroaid mod into the 0 A.D. mods folder")
-    rec = sub.add_parser("record", help="append every snapshot to a JSONL file")
-    rec.add_argument("out", type=Path)
     run_parser.add_argument(
         "--exit-when-idle",
         action="store_true",
@@ -515,9 +495,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "install-mod":
             print(f"Installed to {install_mod(_game_folder(path))}. {ENABLE_HINT}")
-            return 0
-        if args.command == "record":
-            record(Bridge(exchange_dir(_game_folder(path))), args.out)
             return 0
         if args.command == "install":
             return install(path)

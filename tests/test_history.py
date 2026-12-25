@@ -7,7 +7,7 @@ from datetime import datetime
 from hubdata import DAY_MS, FIRST_ID, write_history
 
 from zeroaid.hub import history
-from zeroaid.hub.history import Match, load, rows, totals
+from zeroaid.hub.history import Match, advice_log, load, rows, totals
 
 ROW_KEYS = [
     "id", "started", "civ", "duration", "phase", "peak_pop", "peak_workers", "pop_5", "pop_10",
@@ -20,7 +20,7 @@ def hub(tmp_path, **kwargs):
     """The fixture matches, loaded: (ids oldest first, matches newest first)."""
     folder = tmp_path / "reviews"
     ids = write_history(folder, **kwargs)
-    return folder, ids, load(folder, tmp_path / "advisor.jsonl")
+    return folder, ids, load(folder, advice_log(tmp_path / "advisor.jsonl"))
 
 
 def sample(t, phase="village", pop=10):
@@ -63,7 +63,7 @@ def test_a_record_after_the_end_still_belongs_to_the_match(tmp_path):
     log = tmp_path / "advisor.jsonl"
     late = {"at": ids[0] / 1000 + 5 * 3600, "game_time": 99.0, "kind": "tip", "text": "x"}
     log.write_text(log.read_text() + json.dumps(late) + "\n")
-    assert load(tmp_path / "reviews", log)[0].advice[-1].items() >= late.items()
+    assert load(tmp_path / "reviews", advice_log(log))[0].advice[-1].items() >= late.items()
 
 
 def test_a_torn_sample_a_foreign_file_and_a_torn_advisor_line_are_skipped(tmp_path):
@@ -76,7 +76,7 @@ def test_a_torn_sample_a_foreign_file_and_a_torn_advisor_line_are_skipped(tmp_pa
     (folder / "98.jsonl").write_bytes(b"\xff\xfe\n")  # not UTF-8
     log = tmp_path / "advisor.jsonl"
     log.write_text(log.read_text() + '{"at": 1.5, "ki\n[1, 2]\n{"kind": "tip"}\n')
-    matches = load(folder, log)
+    matches = load(folder, advice_log(log))
     assert [m.id for m in matches] == ids[::-1]
     assert len(matches[1].samples) == 41
     assert sum(len(m.advice) for m in matches) == 18
@@ -87,7 +87,7 @@ def test_a_match_without_stats_or_review_still_loads(tmp_path):
     (folder / f"{ids[2]}.md").unlink()
     (folder / f"{ids[2]}.commands.json").write_text("{torn")
     (folder / f"{ids[1]}.commands.json").write_text('{"minutes": 1}')  # an older shape
-    newest, middle, oldest = load(folder, tmp_path / "advisor.jsonl")
+    newest, middle, oldest = load(folder, advice_log(tmp_path / "advisor.jsonl"))
     assert (newest.review, newest.stats) == (None, None)
     assert middle.stats is None and oldest.stats and oldest.review
     blank = rows([newest])[0]
@@ -95,16 +95,16 @@ def test_a_match_without_stats_or_review_still_loads(tmp_path):
 
 
 def test_nothing_on_disk_is_no_matches(tmp_path):
-    assert load(tmp_path / "missing", None) == []
+    assert load(tmp_path / "missing", []) == []
     (tmp_path / "empty").mkdir()
-    assert load(tmp_path / "empty", tmp_path / "advisor.jsonl") == []
+    assert load(tmp_path / "empty", advice_log(tmp_path / "advisor.jsonl")) == []
     assert totals([]) == {} and rows([]) == []
 
 
 def test_a_missing_advisor_log_leaves_every_match_without_advice(tmp_path):
     folder, _, _ = hub(tmp_path, advisor_log=False)
     for log in (None, tmp_path / "advisor.jsonl"):
-        matches = load(folder, log)
+        matches = load(folder, advice_log(log))
         assert len(matches) == 3 and not any(m.advice for m in matches)
         assert (matches[0].tips, matches[0].questions, matches[0].plans) == (0, 0, [])
 
@@ -216,8 +216,7 @@ def test_plan_steps_fold_plans_that_differ_only_in_their_deadline():
     assert match([sample(0)]).plan_steps == []
 
 
-def test_unmatched_and_untagged_count_what_the_log_cannot_place(tmp_path):
+def test_unmatched_counts_what_the_log_cannot_place(tmp_path):
     _, _, matches = hub(tmp_path)
     records = history.advice_log(tmp_path / "advisor.jsonl")
     assert history.unmatched(matches, records) == 1
-    assert history.untagged(records + [{"mode": "coach"}]) == len(records)

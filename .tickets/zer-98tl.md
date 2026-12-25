@@ -1,6 +1,6 @@
 ---
 id: zer-98tl
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-12-25T19:58:41Z
@@ -52,3 +52,16 @@ Unverified low findings from workflow wf_e20f15a3-619 (6 finders, skeptics only 
   Fix: Use the constants directly. Removes 2 parameters and 1 `or` expression.
 - src/zeroaid/voice.py:134 (over-engineering) Voice builds an OpenAI client for both stt and tts even when api == 'deepseek', where the clients are never used. The deepseek path also re-runs api_key() on every request.
   Fix: Create the clients lazily (`functools.cached_property`) or only for api == 'openai'. Resolve the key once in __init__ and reuse it. Saves a subprocess per utterance, and the unused client objects disappear.
+
+## Notes
+
+**2026-12-25T22:45:51Z**
+
+Worked all 19 findings. Fixed 15; kept 4 on purpose:
+- alerts.py:157 Alert.key: read by tests in test_alerts, test_pace and others; not a small deletion.
+- config.py:93 tip_interval: README documents it as a user option; only the comment was wrong, fixed.
+- config.py:125 platform/env/home injection: ~15 test call sites inject it; monkeypatch would not be a net deletion.
+- config.py:68 AlertConfig knobs: verified no config sets them; left as the one list of tunables (taste).
+Also kept enemies[].player in the mod snapshot: the only bot identity in a recording, asserted by test_mod_js.
+Beyond the list: STATE_VERSION is now 3 only (bridge, alerts, fixtures hand-converted to v3; skirmish_v2.jsonl renamed skirmish_late.jsonl), the mod's default options shape matches v3, history.load takes the parsed advisor log so the hub parses it once, one PAGES registry in hub/views/_common.py.
+Not done (out of scope, possible follow-up): the ~15 defensive .get(..., default) reads in digest/alerts/pace/cli that only existed for pre-v3 snapshots; Config.game_dir as a default_factory instead of Config.game().

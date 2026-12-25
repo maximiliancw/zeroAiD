@@ -176,16 +176,17 @@ def _text(path: Path) -> str | None:
         return None
 
 
-def load(folder: Path, advisor_log: Path | None) -> list[Match]:
-    """Every match in the reviews folder, newest first. A match needs a readable sample; its
-    review, command stats and advice are optional. The advisor log has no match id, so a record
-    belongs to the match that started last at or before it: even a tip a minute after the end."""
+def load(folder: Path, records: list[dict]) -> list[Match]:
+    """Every match in the reviews folder, newest first, with its share of the advisor `records`
+    (see advice_log). A match needs a readable sample; its review, command stats and advice are
+    optional. The log has no match id, so a record belongs to the match that started last at or
+    before it: even a tip a minute after the end."""
     ids = sorted(int(p.stem) for p in folder.glob("*.jsonl") if p.stem.isdecimal())
     samples = {i: review.read_samples(folder / f"{i}.jsonl") for i in ids}
     ids = [i for i in ids if samples[i]]
     advice: dict[int, list[dict]] = {i: [] for i in ids}
     starts = [i / 1000 for i in ids]
-    for record in advice_log(advisor_log):
+    for record in records:
         if (k := bisect_right(starts, record["at"]) - 1) >= 0:  # before the first match: none
             advice[ids[k]].append(record)
     return [
@@ -267,11 +268,6 @@ def modes(records: list[dict]) -> dict[str, int]:
     """Advisor records per mode; records from before the mode was logged are left out."""
     found = [a["mode"] for a in records if a.get("mode")]
     return {mode: found.count(mode) for mode in sorted(set(found))}
-
-
-def untagged(records: list[dict]) -> int:
-    """Advisor records from before the mode was logged: `modes` leaves them out."""
-    return sum(1 for a in records if not a.get("mode"))
 
 
 def unmatched(matches: list[Match], records: list[dict]) -> int:

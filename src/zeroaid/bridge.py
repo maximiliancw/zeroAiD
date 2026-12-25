@@ -12,8 +12,8 @@ from zeroaid.alerts import INCOME_PRIOR, INCOME_RECENT
 
 log = logging.getLogger(__name__)
 
-VERSION = 1
-STATE_VERSIONS = (1, 2, 3)  # v2 adds option costs and gathered, v3 one-off options
+VERSION = 1  # of advice.json, which we write; STATE_VERSION is state.json, which the mod writes
+STATE_VERSION = 3
 STALE_AFTER = 10.0  # seconds without a new snapshot
 KEEP_LINES = 10
 # The game sizes its read buffer from a stat and then reads that many bytes, so a file that grows
@@ -41,6 +41,7 @@ class Bridge:
         self._lock = threading.Lock()
         self._talk_mtime = 0
         self._talk_seq = None
+        self._warned = False
         folder.mkdir(parents=True, exist_ok=True)
 
     def poll(self, now: float | None = None) -> dict | None:
@@ -54,7 +55,10 @@ class Bridge:
         except (OSError, ValueError):
             return None  # absent, or caught mid-write: retry on the next poll
         self._mtime = mtime
-        if not isinstance(snap, dict) or snap.get("v") not in STATE_VERSIONS:
+        if not isinstance(snap, dict) or snap.get("v") != STATE_VERSION:
+            if not self._warned:  # once: the mod rewrites the file every few seconds
+                self._warned = True
+                log.warning("state.json is not v%d: run `zeroaid install-mod`", STATE_VERSION)
             return None
         self.last_write = time.monotonic() if now is None else now
         if self.history and snap.get("match") != self.history[-1].get("match"):

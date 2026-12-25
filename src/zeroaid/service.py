@@ -63,11 +63,11 @@ def game_running() -> bool:
     return subprocess.run(["pgrep", "-x", "pyrogenesis"], capture_output=True).returncode == 0
 
 
-def acquire_lock(port: int | None = None) -> socket.socket | None:
+def acquire_lock() -> socket.socket | None:
     """Hold a localhost port as a single-instance lock; None if another zeroaid holds it."""
     sock = socket.socket()
     try:
-        sock.bind(("127.0.0.1", port or LOCK_PORT))
+        sock.bind(("127.0.0.1", LOCK_PORT))
     except OSError:
         sock.close()
         return None
@@ -262,6 +262,11 @@ def _remove(files: list[Path], enable: str, kill: list[str]) -> list[Path]:
 def uninstall_service() -> list[Path]:
     files = [path for path, _ in service_files(Path("zeroaid"), Path("state.json"))]
     return _remove(files, "zeroaid.path", KILL)
+
+
+def service_file() -> Path:
+    """The advisor's main service file."""
+    return service_files(Path("zeroaid"), Path("state.json"))[0][0]
 
 
 def hub_service_file() -> Path:

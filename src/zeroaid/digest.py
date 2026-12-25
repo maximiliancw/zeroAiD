@@ -102,11 +102,7 @@ def _pace(s: dict) -> list[str]:
     return lines
 
 
-def render(
-    history: Sequence[dict],
-    recent_alerts: Sequence[str] = (),
-    keys: dict[str, str] | None = None,
-) -> str:
+def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     s = history[-1]
     now = s["time"]
     past = next(h for h in history if now - h["time"] <= TREND_WINDOW)
@@ -137,7 +133,7 @@ def render(
         # gate is ours, the same one the phase alert uses: the advance invites Petra's wave.
         needs = []
         if not pace.phasing(s):
-            if not nxt.get("ready", True):
+            if not nxt["ready"]:
                 needs.append(nxt.get("needs") or "requirements unmet")
             if short := pace.Petra.from_snapshot(s).army_short(s):
                 needs.append(f"{short} more soldiers to meet Petra's smallest wave")
@@ -157,7 +153,9 @@ def render(
     lines += [f"- {a}" for a in recent_alerts] or ["- none"]
     lines.append("## Shortcuts (name one only when it fixes the situation)")
     lines += [
-        f"- {key}: {SHORTCUTS[name]}" for name, key in (keys or {}).items() if name in SHORTCUTS
+        f"- {key}: {SHORTCUTS[name]}"
+        for name, key in (s.get("hotkeys") or {}).items()
+        if name in SHORTCUTS
     ]
     lines.append(f"- Town bell: {BELL}")
     opts = options(s)

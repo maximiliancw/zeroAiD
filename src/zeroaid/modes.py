@@ -36,10 +36,3 @@ MODES: dict[str, ModeSpec] = {
         " NONE if nothing important needs saying. Do not repeat alerts already given.",
     ),
 }
-
-
-def spec(mode: str) -> ModeSpec:
-    """The mode's spec; an unknown mode is a config error, not a surprise on the first call."""
-    if mode not in MODES:
-        raise ValueError(f"unknown mode {mode!r}")
-    return MODES[mode]

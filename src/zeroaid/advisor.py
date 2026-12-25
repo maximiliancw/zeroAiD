@@ -12,7 +12,7 @@ from openai.types.chat import ChatCompletionMessageParam
 
 from zeroaid.config import Endpoint
 from zeroaid.digest import mmss
-from zeroaid.modes import Mode, spec
+from zeroaid.modes import MODES, Mode
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ class Advisor:
     ) -> None:
         self.model = endpoint.model
         self.mode = mode
-        self.spec = spec(mode)  # an unknown mode fails here, before the first call
+        self.spec = MODES[mode]
         self.reasoning = endpoint.reasoning
         self.answer_extra, self.tip_extra = (
             thinking(endpoint.answer_effort),
@@ -181,11 +181,10 @@ class Advisor:
         text, usage = self._complete(digest, self.spec.tip_request + PLAN_REQUEST)
         # The PLAN line is parsed instead of response_format JSON: it works with thinking on
         # and with any OpenAI-style server. A reply without it keeps the previous plan.
-        reply = text
         lines = PLAN_LINE.findall(text)
         text = PLAN_LINE.sub("", text).strip()
         if match != self._match:  # the match ended while we thought: nothing of this is news
-            self._log("tip", game_time, start, text=None, none=True, stale=True, **usage)
+            self._log("tip", game_time, start, text=None, none=True, **usage)
             return None
         if lines and (plan := lines[-1].strip().strip("*`_ ")):
             self.plan = plan
@@ -193,8 +192,7 @@ class Advisor:
         tip = None if not text or NONE_REPLY.fullmatch(text) else text
         if tip:
             self.recent.append(f"[{mmss(game_time)}] You (tip): {tip}")
-        fields = {"plan": self.plan} if lines else {"plan": self.plan, "raw": reply}
-        self._log("tip", game_time, start, text=tip, none=tip is None, **fields, **usage)
+        self._log("tip", game_time, start, text=tip, none=tip is None, plan=self.plan, **usage)
         return tip
 
     def brief(self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float) -> str:

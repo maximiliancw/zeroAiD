@@ -269,7 +269,7 @@ def test_floating_resource_needs_duration():
 
 
 def test_phase_ready_when_affordable_and_not_started():
-    nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
+    nxt = {"name": "town", "cost": {"food": 500, "wood": 500}, "ready": True}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
     army = {"units": {"FemaleCitizen": 6, "Infantry": pace.Petra().first_wave[0]}}
     army["buildings"] = {"CivCentre": 1}
@@ -282,7 +282,7 @@ def test_phase_ready_when_affordable_and_not_started():
 def test_the_phase_alert_waits_for_an_army():
     """This alert speaks first and silences the advisor for 30 s, so it must not be the one
     telling the player to spend the army's wood on a phase advance."""
-    nxt = {"name": "town", "cost": {"food": 500, "wood": 500}}
+    nxt = {"name": "town", "cost": {"food": 500, "wood": 500}, "ready": True}
     rich = {"food": 600, "wood": 600, "stone": 0, "metal": 0}
     wave = pace.Petra().first_wave[0]
     weak = {"units": {"FemaleCitizen": 20, "Infantry": wave - 1}, "buildings": {"CivCentre": 1}}
@@ -301,7 +301,7 @@ def test_consecutive_alerts_vary_wording():
 
 
 def test_minimal_snapshot_raises_nothing():
-    assert Alerts(AlertConfig()).evaluate([{"v": 1, "seq": 1, "time": 0.0, "match": 1}]) == []
+    assert Alerts(AlertConfig()).evaluate([{"v": 3, "seq": 1, "time": 0.0, "match": 1}]) == []
 
 
 def test_old_events_are_not_announced_after_restart():
@@ -319,7 +319,7 @@ SPEND_OPTIONS = {
 
 def test_spend_option_picks_priciest_affordable_user_of_resource():
     rich = {"food": 100, "wood": 1500, "stone": 100, "metal": 0}
-    s = snap(0, v=2, res=rich, options=SPEND_OPTIONS)
+    s = snap(0, res=rich, options=SPEND_OPTIONS)
     assert spend_option(s, "wood") == "House"  # Fortress needs stone, Field is free
     s["res"] = rich | {"stone": 1200}
     assert spend_option(s, "wood") == "Fortress"
@@ -332,15 +332,15 @@ def test_spend_option_skips_one_off_options():
         "train": {"Pericles": {"wood": 300}, "Archer": {"wood": 100}},
         "oneOff": ["Germania Triumphant", "Pericles"],
     }
-    s = snap(0, v=3, res={"food": 0, "wood": 5000, "stone": 0, "metal": 0}, options=opts)
+    s = snap(0, res={"food": 0, "wood": 5000, "stone": 0, "metal": 0}, options=opts)
     assert spend_option(s, "wood") == "Archer"
     only_once = opts | {"train": {"Pericles": {"wood": 300}}}
-    assert spend_option(snap(0, v=3, res=s["res"], options=only_once), "wood") is None
+    assert spend_option(snap(0, res=s["res"], options=only_once), "wood") is None
 
 
 def test_float_alert_names_option_or_falls_back():
     rich = {"food": 100, "wood": 1500, "stone": 100, "metal": 100}
-    with_opts = [snap(t, v=2, res=rich, options=SPEND_OPTIONS) for t in (10, 40)]
+    with_opts = [snap(t, res=rich, options=SPEND_OPTIONS) for t in (10, 40)]
     alerts = fresh()
     alerts.evaluate(with_opts[:1])
     (alert,) = alerts.evaluate(with_opts)
@@ -447,8 +447,7 @@ def test_the_phase_alert_waits_for_the_buildings_the_game_requires():
         "name": "city",
         "cost": cost,
         "ready": False,
-        "needs": "Requires three Town Structures.",
     }
     assert run(fresh(), snap(10, res=rich, nextPhase=blocked, own=army)) == [[]]
-    allowed = {"name": "city", "cost": cost, "ready": True, "needs": ""}
+    allowed = {"name": "city", "cost": cost, "ready": True}
     assert run(fresh(), snap(10, res=rich, nextPhase=allowed, own=army)) == [["phase"]]

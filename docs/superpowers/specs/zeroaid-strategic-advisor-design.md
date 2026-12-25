@@ -42,7 +42,7 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
   class, e.g. `{"2": {"Cavalry": 12, "Infantry": 30}}`. Built in the existing enemy loop
   before the distance filter, with the same `visibility === "visible"` check. Threat groups
   stay unchanged.
-- `v` becomes `2`. Python accepts v1 snapshots: options without costs, no `seen`.
+- `v` becomes `2`.
 
 ### 2. Enemy memory and game report
 
@@ -54,7 +54,7 @@ The mod stays a thin, fog-fair exporter; all logic lives in Python.
 - **Plan block:** the current plan (section 3); omitted while no plan exists.
 - **Concrete resource alert:** the hoarding alert names the most expensive affordable option
   whose cost uses the floating resource, e.g. "7300 wood sits idle. A Fortress would use it."
-  Without costs (v1 snapshot) it keeps today's wording.
+  An option without a cost is listed by name only.
 - **Prompt rule:** recommend only options marked affordable, or say what to gather. If the
   report grows too large, Python lists the top options per category only.
 
@@ -114,18 +114,17 @@ wood fell most". Own economy only, no extra LLM call.
 
 ## Error handling
 
-- A tip reply without a usable `PLAN:` line: keep the previous plan, log the raw reply, speak
+- A tip reply without a usable `PLAN:` line: keep the previous plan, speak
   the tip text if present. A plan failure never stops the advisor.
-- v1 snapshot: no cost or enemy blocks; the report says costs are unknown.
 
 ## Testing
 
 One runnable check per part, offline, from recorded snapshots:
 
-1. Mod export: a v2 snapshot recorded with `zeroaid record` as a fixture; fog fairness stays
+1. Mod export: a v3 snapshot recorded with `scripts/acceptance.py --record` as a fixture; fog fairness stays
    covered by the existing debug-flag check.
 2. Enemy memory (not implemented in v1): largest count and last-seen time across snapshots; reset on a new match.
-3. Report: `affordable` versus `need X`; concrete resource alert; v1 fallback.
+3. Report: `affordable` versus `need X`; concrete resource alert; an option without a cost.
 4. Plan: a `PLAN:` line updates the plan; a reply without one keeps it.
 5. Modes: prompt text and tip interval per mode.
 6. Economy growth: steady income stays silent; a 25%+ drop fires once and respects the

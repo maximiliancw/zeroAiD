@@ -104,7 +104,7 @@ class Config(BaseModel):
     tts: Speech | None = None
     voice: bool = True
     mode: Mode = "advisor"
-    # Overrides the mode's pace. Kept because older configs set it; the mode is the normal knob.
+    # Game seconds between tips; overrides the mode's pace (README documents it).
     tip_interval: float | None = None
     civ_brief: bool = True  # speak the civilization's bonuses and technologies once at match start
     llm_timeout: float = 15
@@ -121,8 +121,11 @@ class Config(BaseModel):
             raise ValueError("voice = true needs [stt] and [tts] sections (or set voice = false)")
         return self
 
+    def game(self) -> Path:
+        return self.game_dir or game_dir()
+
     def exchange_dir(self) -> Path:
-        return exchange_dir(self.game_dir or game_dir())
+        return exchange_dir(self.game())
 
     @property
     def tip_seconds(self) -> float:

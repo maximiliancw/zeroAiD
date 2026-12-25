@@ -9,7 +9,6 @@ from zeroaid.hub.history import Match
 from zeroaid.hub.views import _common
 
 SERIES = ("pop", "popCap", "workers")
-PAGE = ("Match", ":material/sports_esports:", "match")  # title, icon, url path
 
 
 def _label(m: Match) -> str:

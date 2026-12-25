@@ -159,10 +159,6 @@ class Review:
                     "civ": snap.get("civ", "?"),
                     "popMax": pace.pop_max(snap),
                     "enemies": snap.get("enemies"),  # the bots: Petra's pace depends on them
-                    # Everything Petra.shadow reads, so a recording can replay it.
-                    "own": snap.get("own") or {},
-                    "foundations": snap.get("foundations") or {},
-                    "researching": snap.get("researching") or [],
                 }
             )
 

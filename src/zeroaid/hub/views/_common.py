@@ -1,7 +1,7 @@
 """What every page shares: the cached load, the empty state, the matches as a table and charts."""
 
 import os
-from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
 
 import altair as alt
@@ -37,20 +37,36 @@ def advisor_log() -> Path:
 
 # Match is frozen and no page changes what it gets, so the pages can share one object.
 @st.cache_resource(ttl=30)
+def loaded() -> tuple[list[Match], list[dict]]:
+    """Every match, newest first, and the whole advisor log; cached for 30 s, the sidebar's
+    Refresh clears it."""
+    records = history.advice_log(advisor_log())
+    return history.load(review.folder(config()), records), records
+
+
 def matches() -> list[Match]:
-    """Every match, newest first; cached for 30 s, the sidebar's Refresh clears it."""
-    return history.load(review.folder(config()), advisor_log())
+    return loaded()[0]
 
 
-@st.cache_resource(ttl=30)
 def records() -> list[dict]:
-    """The whole advisor log, parsed once per cache period; cleared with `matches`."""
-    return history.advice_log(advisor_log())
+    return loaded()[1]
 
 
-def page(render: Callable[[list[Match]], None], title: str, icon: str, url_path: str) -> st.Page:
-    """A navigation page that shows `render` over the matches."""
-    return st.Page(lambda: render(matches()), title=title, icon=icon, url_path=url_path)
+PAGES = {  # url path (= the view module) -> title, icon; in navigation order
+    "dashboard": ("Dashboard", ":material/dashboard:"),
+    "insights": ("Insights", ":material/lightbulb:"),
+    "matches": ("Matches", ":material/table:"),
+    "match": ("Match", ":material/sports_esports:"),
+    "advisor": ("Advisor", ":material/psychology:"),
+}
+
+
+def page(name: str) -> st.Page:
+    """One of PAGES, built per script run as `st.Page` must be. The view is imported here
+    because the views import this module."""
+    title, icon = PAGES[name]
+    render = import_module(f"zeroaid.hub.views.{name}").render
+    return st.Page(lambda: render(matches()), title=title, icon=icon, url_path=name)
 
 
 def has(found: list[Match]) -> bool:

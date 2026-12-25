@@ -47,7 +47,7 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 - `gui/session/zeroaid.js` (target ~150 lines):
   - On session start: if the game is networked (`g_IsNetworked`), show one local chat line "zeroAiD is disabled in multiplayer" and do nothing else.
   - Every 2 s of wall-clock time inside a simulation update handler: build and write `state.json`.
-  - Wrap the GUI notification handlers for `attack`, `phase`, `defeat`, `won`, `tribute` to append events (rolling window of the last 20).
+  - Wrap the GUI notification handlers for `attack`, `phase`, `tribute` to append events (rolling window of the last 20).
   - Read `advice.json` if present; show each line with an unseen `seq` via `addChatMessage({type: "system", text: zeroAiDChatLine(kind, text)})`: a coloured label per kind (`Alert:`, `Tip:`, `Advisor:` for answers) and the escaped text; the program posts every line one sentence per chat line.
   - Fog fairness: enemy entities are included only if visible to the viewed player (`GetEntityState(ent).visibility === "visible"`; `"fogged"` and `"hidden"` are dropped). Full-map entity lists are filtered inside the mod and never exported.
   - Own counts come from `GetSimState().players[p].classCounts`; houses under construction from own entity states with `foundation`; idle workers from `FindIdleUnits` with `g_WorkerTypes`.
@@ -56,7 +56,7 @@ The mod is a thin, fog-fair exporter and chat display. All logic lives in the Py
 
 ### File contract (version 1)
 
-`advice.json` and `talk.json` carry `"v": 1`; `state.json` carries `"v": 3` (the program also reads v1 and v2: v2 added option costs and `gathered`, v3 the `oneOff` options). The program writes via temp file + rename.
+`advice.json` and `talk.json` carry `"v": 1`; `state.json` carries `"v": 3` (the only version the program reads; another version logs a warning to run `zeroaid install-mod`). The program writes via temp file + rename.
 
 `state.json` (mod → program):
 
@@ -171,7 +171,7 @@ Each LLM call logs one line: match time, call type, latency, tokens in/out, `NON
 
 ## Testing and acceptance
 
-- `uv run pytest`: alert rules, cooldowns, digest rendering and tip `NONE` handling against recorded `state.json` sequences in `tests/fixtures/` (captured with `zeroaid record` from real matches), with a stub LLM client. No network in tests.
+- `uv run pytest`: alert rules, cooldowns, digest rendering and tip `NONE` handling against recorded `state.json` sequences in `tests/fixtures/` (captured with `scripts/acceptance.py --record` from real matches), with a stub LLM client. No network in tests.
 - `uv run ruff check` and `uv run ty check` pass.
 - Local acceptance script (cannot run in CI) launches an autostart skirmish against the built-in AI with the mod enabled and checks:
   1. `state.json` `seq` increases while the match runs;

@@ -7,7 +7,7 @@ from snapshots import economy, snap
 from zeroaid import pace
 from zeroaid.alerts import Alerts
 from zeroaid.config import AlertConfig
-from zeroaid.digest import mmss, options, render, shortfall, signature
+from zeroaid.digest import mmss, render, shortfall, signature
 
 FIXTURE = Path(__file__).parent / "fixtures/skirmish.jsonl"
 
@@ -53,7 +53,7 @@ def test_recorded_match_renders_and_evaluates():
     assert f"Civilization: {snaps[-1]['civ']}" in report
 
 
-V2_OPTIONS = {
+PRICED_OPTIONS = {
     "build": {"Barracks": {"wood": 200, "stone": 100}, "House": {"wood": 150}},
     "train": {"Hoplite": {"food": 50, "wood": 40}},
 }
@@ -65,16 +65,9 @@ def test_shortfall_rounds_up_and_empty_means_affordable():
     assert shortfall({"stone": 100}, {}) == {"stone": 100}
 
 
-def test_options_accepts_v1_lists_and_missing_key():
-    assert options(snap(0)) == {"build": {"House": {}}, "train": {"Hoplite": {}}}
-    s = snap(0)
-    del s["options"]
-    assert options(s) == {"build": {}, "train": {}}
-
-
 def test_render_options_with_costs_and_affordability():
     res = {"food": 100, "wood": 150, "stone": 300, "metal": 0}
-    report = render([snap(60, v=2, res=res, options=V2_OPTIONS)])
+    report = render([snap(60, res=res, options=PRICED_OPTIONS)])
     assert (
         "- Build: Barracks (wood 200, stone 100; need 50 wood), House (wood 150; affordable)"
         in report
@@ -83,18 +76,18 @@ def test_render_options_with_costs_and_affordability():
 
 
 def test_render_hides_one_off_options():
-    opts = V2_OPTIONS | {
-        "build": V2_OPTIONS["build"] | {"Germania Triumphant": {"wood": 1000}},
-        "train": V2_OPTIONS["train"] | {"Pericles": {"food": 200}},
+    opts = PRICED_OPTIONS | {
+        "build": PRICED_OPTIONS["build"] | {"Germania Triumphant": {"wood": 1000}},
+        "train": PRICED_OPTIONS["train"] | {"Pericles": {"food": 200}},
         "oneOff": ["Germania Triumphant", "Pericles"],
     }
     res = {"food": 900, "wood": 900, "stone": 900, "metal": 900}
-    report = render([snap(60, v=3, res=res, options=opts)])
+    report = render([snap(60, res=res, options=opts)])
     assert "Germania Triumphant" not in report and "Pericles" not in report
     assert "House (wood 150; affordable)" in report  # the rest still listed
 
 
-def test_render_v1_and_missing_options():
+def test_render_missing_options():
     assert "- Build: House\n" in render([snap(60)]) + "\n"
     s = snap(60)
     del s["options"]
@@ -118,8 +111,8 @@ def test_render_income_needs_history_and_gathered():
     assert "total 0" in line and "%" not in line
 
 
-def test_recorded_v2_snapshot_shows_costs():
-    fixture = Path(__file__).parent / "fixtures/skirmish_v2.jsonl"
+def test_recorded_snapshot_shows_costs():
+    fixture = Path(__file__).parent / "fixtures/skirmish_late.jsonl"
     report = render([json.loads(fixture.read_text())])
     assert "affordable" in report or "need " in report
 
@@ -128,7 +121,7 @@ def test_render_names_the_shortcuts_and_the_town_bell():
     """A tip about idle units or a pile left after a fight must be able to name the key that
     fixes it, and must not invent one: the report carries the keys the config resolved."""
     keys = {"backtowork": "Y", "idleworker": "."}
-    report = render([snap(0)], keys=keys)
+    report = render([snap(0, hotkeys=keys)])
     assert "## Shortcuts" in report
     assert "- Y: send the selected units back to their last task" in report
     assert "- .: select the next idle worker" in report
@@ -184,9 +177,6 @@ def test_report_says_why_the_next_phase_is_not_yet_allowed():
     ready = nxt | {"ready": True}
     assert "not yet allowed: 27 more soldiers" in render([snap(10, nextPhase=ready)])
     assert "not yet allowed" not in render([snap(10, nextPhase=ready, own=army)])
-    assert "not yet allowed" not in render(
-        [snap(10, nextPhase={"name": "city", "cost": {"stone": 750}}, own=army)]
-    )
     # The game also answers "not ready" while the phase itself is researched: no suffix then.
     assert "not yet allowed" not in render(
         [snap(10, nextPhase=nxt, researching=["phase_city_cart"])]

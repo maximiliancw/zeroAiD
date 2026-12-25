@@ -48,11 +48,11 @@ def _questions(df: pd.DataFrame) -> None:
     )
 
 
-def render(found: list[Match], records: list[dict]) -> None:
-    """`records` is the whole advisor log, which holds more than the records joined to matches."""
+def render(found: list[Match]) -> None:
     if not _common.has(found):
         return
     st.title("Advisor")
+    records = _common.records()  # the whole log, which holds more than the matches' advice
     df = pd.DataFrame(records)
     if df.empty:
         st.info("The advisor has not logged anything yet.")
@@ -93,14 +93,3 @@ def render(found: list[Match], records: list[dict]) -> None:
         )
     else:
         st.caption("No mode was logged yet.")
-    if old := history.untagged(records):
-        st.caption(f"{old} records were logged before the advisor recorded its mode.")
-
-
-def page() -> st.Page:
-    """Its own page, as it also needs the whole advisor log."""
-
-    def show() -> None:
-        render(_common.matches(), _common.records())
-
-    return st.Page(show, title="Advisor", icon=":material/psychology:", url_path="advisor")

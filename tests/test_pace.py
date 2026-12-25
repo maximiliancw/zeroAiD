@@ -225,5 +225,5 @@ def test_the_recorded_sessions_teach_the_pace_without_nagging():
         a for i in range(len(late)) for a in alerts.evaluate(late[: i + 1]) if a.key == "pace"
     ]
     assert pace_alerts and "150" in pace_alerts[0].text
-    late = history("skirmish_v2.jsonl")  # 1:51:10, pop 182 of 206: past the mark
+    late = history("skirmish_late.jsonl")  # 1:51:10, pop 182 of 206: past the mark
     assert "Our population is" not in render(late)

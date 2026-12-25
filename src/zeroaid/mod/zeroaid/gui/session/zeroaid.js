@@ -23,7 +23,7 @@ var g_ZeroAiD = {
 	"last": null,
 	"failed": false,
 	"optionsKey": "",
-	"options": { "build": [], "train": [], "oneOff": [] },
+	"options": { "build": {}, "train": {}, "oneOff": [] },
 	"civTechs": {},
 	"civTechsWarned": false,
 	"keyNames": null,
@@ -532,8 +532,6 @@ else
 	}));
 	zeroAiDWatch("phase", n => ({ "phase": n.phaseName, "state": n.phaseState }));
 	zeroAiDWatch("tribute", n => ({ "from": n.donator, "amounts": n.amounts }));
-	zeroAiDWatch("defeat", () => ({}));
-	zeroAiDWatch("won", () => ({}));
 	// Every letter key is bound by default; "Quote" (Ä on German keyboards) is free. Bound for
 	// this session only, and only if the player has not chosen a key in user.cfg.
 	if (!Engine.ConfigDB_GetValue("user", "hotkey.zeroaid.talk"))

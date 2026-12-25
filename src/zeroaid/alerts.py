@@ -108,12 +108,9 @@ def income_windows(history: Sequence[dict]) -> tuple[dict[str, float], dict[str,
 
 
 def options(snap: dict) -> dict[str, dict[str, dict[str, int]]]:
-    """Build and train options as {name: cost}; v1 snapshots list names without costs."""
+    """Build and train options as {name: cost}."""
     raw = snap.get("options") or {}
-    return {
-        kind: v if isinstance(v := raw.get(kind, {}), dict) else {name: {} for name in v}
-        for kind in ("build", "train")
-    }
+    return {kind: raw.get(kind, {}) for kind in ("build", "train")}
 
 
 def shortfall(cost: dict[str, int], res: dict[str, float]) -> dict[str, int]:
@@ -122,7 +119,7 @@ def shortfall(cost: dict[str, int], res: dict[str, float]) -> dict[str, int]:
 
 
 def one_off(snap: dict) -> set[str]:
-    """Options the player can own only once (heroes, wonders); v2 snapshots carry none."""
+    """Options the player can own only once (heroes, wonders)."""
     return set((snap.get("options") or {}).get("oneOff") or ())
 
 
@@ -304,7 +301,7 @@ class Alerts:
         nxt = snap.get("nextPhase")
         if (
             nxt
-            and nxt.get("ready", True)  # older mods report resources only
+            and nxt["ready"]
             and not pace.phasing(snap)
             and not shortfall(nxt["cost"], res)
             # The advance is only news when the army can already meet the wave it invites:

@@ -13,6 +13,7 @@ import threading
 import time
 import wave
 from collections.abc import Callable
+from functools import cached_property
 
 import httpx2
 
@@ -111,12 +112,12 @@ class SpeechQueue:
         return self.clock() - self._last_alert < TIP_QUIET
 
 
-def wav_bytes(pcm: bytes, rate: int = RATE) -> bytes:
+def wav_bytes(pcm: bytes) -> bytes:
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(rate)
+        w.setframerate(RATE)
         w.writeframes(pcm)
     return buffer.getvalue()
 
@@ -131,12 +132,19 @@ class Voice:
         on_question: Callable[[str], object],
     ) -> None:
         self.stt, self.tts, self.queue, self.on_question = stt, tts, queue, on_question
-        self.stt_client = stt.client(timeout)
-        self.tts_client = tts.client(timeout)
+        stt.api_key(), tts.api_key()  # a missing keychain item fails now, not on the first request
         self.timeout = timeout
         self._stream = None
         self._frames: list[bytes] = []
         self._last_error = -math.inf
+
+    @cached_property
+    def stt_client(self):
+        return self.stt.client(self.timeout)
+
+    @cached_property
+    def tts_client(self):
+        return self.tts.client(self.timeout)
 
     def start(self) -> None:
         threading.Thread(target=self._speak_forever, daemon=True).start()
@@ -175,7 +183,7 @@ class Voice:
     def _deepseek(self, endpoint: Endpoint, tool: str, **kw) -> httpx2.Response:
         response = httpx2.post(
             f"{endpoint.base_url.rstrip('/')}/tools/{tool}",
-            headers={"Authorization": f"Bearer {endpoint.api_key()}"},
+            headers={"Authorization": f"Bearer {endpoint.api_key()}"},  # cached
             timeout=self.timeout,
             **kw,
         )

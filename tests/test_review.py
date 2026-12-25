@@ -44,22 +44,6 @@ def test_a_match_id_that_is_not_a_number_never_reaches_a_path(tmp_path):
     assert (tmp_path / "reviews/7.jsonl").is_file()
 
 
-def test_review_samples_replay_the_shadow(tmp_path):
-    r = Review(tmp_path)
-    live = snap(
-        0,
-        pop=150,
-        own={"units": {"FemaleCitizen": 60}, "buildings": {"Barracks": 2}},
-        foundations={"Market": 1},
-        researching=["phase_town"],
-    )
-    r.add(live)
-    (sample,) = samples(tmp_path)
-    gaps = pace.Petra().shadow(sample)
-    assert gaps == pace.Petra().shadow(live)
-    assert not any("phase" in g or "barracks" in g for g in gaps), "buildings and research count"
-
-
 def test_review_names_a_population_that_never_reached_petra(tmp_path):
     r = Review(tmp_path)
     for t in (0, 600, 1200):

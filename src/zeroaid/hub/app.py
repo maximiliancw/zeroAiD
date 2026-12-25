@@ -3,7 +3,7 @@
 import streamlit as st
 
 from zeroaid import review
-from zeroaid.hub.views import _common, advisor, dashboard, insights, match, matches
+from zeroaid.hub.views import _common
 
 st.set_page_config(page_title="zeroAiD hub", layout="wide")
 
@@ -14,17 +14,8 @@ with st.sidebar:
     if found:
         st.caption(f"Last match: {found[0].started:{_common.DATE_FMT}}")
     if st.button("Refresh"):
-        _common.matches.clear()
-        _common.records.clear()
+        _common.loaded.clear()
         st.toast("Reloaded.")
         st.rerun()
 
-st.navigation(
-    [
-        _common.page(dashboard.render, "Dashboard", ":material/dashboard:", "dashboard"),
-        _common.page(insights.render, "Insights", ":material/lightbulb:", "insights"),
-        _common.page(matches.render, "Matches", ":material/table:", "matches"),
-        _common.page(match.render, *match.PAGE),
-        advisor.page(),
-    ]
-).run()
+st.navigation([_common.page(name) for name in _common.PAGES]).run()

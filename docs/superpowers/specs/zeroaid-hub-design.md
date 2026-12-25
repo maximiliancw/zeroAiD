@@ -70,7 +70,8 @@ class Match:
     questions: int                  # advice kind == "answer"
 ```
 
-- `load(folder: Path, advisor_log: Path | None) -> list[Match]`: newest first; a match needs
+- `advice_log(path: Path | None) -> list[dict]`: the advisor log by time, parsed once.
+- `load(folder: Path, records: list[dict]) -> list[Match]`: newest first; a match needs
   at least one sample; the review, stats and advice are optional.
 - `rows(matches) -> list[dict]`: flat rows (`started` a `datetime`) for the matches table
   (`id, started, civ, duration, phase, peak_pop, peak_workers, pop_5, pop_10, town_at,
@@ -120,9 +121,10 @@ numbers in `evidence`; stays silent below `MIN_MATCHES`; `insights([])` is `[]`.
 ## The app (`src/zeroaid/hub/app.py` and `src/zeroaid/hub/views/*.py`)
 
 `app.py` is the Streamlit entry: `st.set_page_config`, data folder from
-`ZEROAID_CONFIG` (default `config_path()`), `@st.cache_resource(ttl=30)` around `history.load` (`_common.matches()`; Match is frozen),
+`ZEROAID_CONFIG` (default `config_path()`), `@st.cache_resource(ttl=30)` around `_common.loaded()` (`history.advice_log`, then `history.load`;
+`matches()` and `records()` read it; Match is frozen),
 sidebar with the data folder, match count, last match and a Refresh button, then
-`st.navigation([...])` with these pages (functions in modules under `hub/views/`):
+`st.navigation([...])` with these pages (`PAGES` in `hub/views/_common.py`, one `render(found)` per module under `hub/views/`):
 
 1. **Dashboard**: metrics row from `totals`; trend charts over matches (pop at 5:00 and
    10:00, town phase time, commands/min, stacked %); breakdowns by civ and difficulty;

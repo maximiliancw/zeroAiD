@@ -3,7 +3,7 @@
 import streamlit as st
 
 from zeroaid.hub.history import Match
-from zeroaid.hub.views import _common, match
+from zeroaid.hub.views import _common
 
 
 def num(label: str, fmt: str = "%d"):
@@ -76,7 +76,5 @@ def render(found: list[Match]) -> None:
     if event.selection.rows:
         st.session_state["match"] = int(view.loc[event.selection.rows[0], "id"])
         st.page_link(
-            _common.page(match.render, *match.PAGE),
-            label="Open this match",
-            icon=":material/arrow_forward:",
+            _common.page("match"), label="Open this match", icon=":material/arrow_forward:"
         )

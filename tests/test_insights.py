@@ -8,7 +8,7 @@ from hubdata import ENEMIES, stats, write_history
 
 from zeroaid.commands import Stats
 from zeroaid.hub import insights as rules
-from zeroaid.hub.history import Match, load
+from zeroaid.hub.history import Match, advice_log, load
 from zeroaid.hub.insights import MIN_MATCHES, Insight, insights
 
 NOW = datetime(2026, 12, 25, 12, 0)
@@ -229,6 +229,6 @@ def test_insights_put_the_most_actionable_first():
 def test_the_fixture_history_yields_insights_end_to_end(tmp_path):
     folder = tmp_path / "reviews"
     write_history(folder)
-    found = insights(load(folder, tmp_path / "advisor.jsonl"))
+    found = insights(load(folder, advice_log(tmp_path / "advisor.jsonl")))
     titles = [i.title for i in found]
     assert "Opening pace" in titles and "Raids" in titles

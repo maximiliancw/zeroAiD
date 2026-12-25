@@ -316,7 +316,7 @@ def test_recording_stops_when_release_is_lost(tmp_path):
 def test_civ_brief_once_per_match_and_only_with_bonuses(tmp_path):
     adv = FakeAdvisor()
     r = runner(tmp_path, adv)
-    feed(r, snap(1))  # v1 snapshot: no civBonuses
+    feed(r, snap(1))  # a snapshot without civBonuses
     assert not hasattr(adv, "briefs")
     bonuses = [{"name": "Silver Owls", "description": "x"}]
     feed(r, snap(2, match=2, civBonuses=bonuses))

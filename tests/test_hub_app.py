@@ -7,17 +7,14 @@ from streamlit.testing.v1 import AppTest
 from zeroaid.hub import app
 from zeroaid.hub.views import _common
 
-PAGES = ["dashboard", "insights", "matches", "match", "advisor"]
-
 
 def page_script(name: str) -> None:
     """The script AppTest runs: one page over the matches the environment points at."""
-    from importlib import import_module
+    import streamlit as st
 
     from zeroaid.hub.views import _common
 
-    extra = (_common.records(),) if name == "advisor" else ()  # as the advisor's page() does
-    import_module(f"zeroaid.hub.views.{name}").render(_common.matches(), *extra)
+    st.navigation([_common.page(name)]).run()
 
 
 def run_page(name: str) -> AppTest:
@@ -26,11 +23,9 @@ def run_page(name: str) -> AppTest:
 
 @pytest.fixture(autouse=True)
 def fresh_cache():
-    _common.matches.clear()
-    _common.records.clear()
+    _common.loaded.clear()
     yield
-    _common.matches.clear()
-    _common.records.clear()
+    _common.loaded.clear()
 
 
 @pytest.fixture
@@ -68,7 +63,7 @@ def test_the_app_without_matches_says_so(empty):
     assert [i.value for i in at.info] == [_common.EMPTY]
 
 
-@pytest.mark.parametrize("name", PAGES)
+@pytest.mark.parametrize("name", list(_common.PAGES))
 def test_every_page_says_so_without_matches(name, empty):
     at = run_page(name)
     assert not at.exception
@@ -161,7 +156,6 @@ def test_the_advisor_owns_up_to_records_it_cannot_place(reviews):
     at = run_page("advisor")
     captions = [c.value for c in at.caption]
     assert "1 records predate the first recorded match and belong to none." in captions
-    assert "25 records were logged before the advisor recorded its mode." in captions
     assert "1 of 1 questions" not in captions and "4 of 4 questions" in captions
     at.text_input[0].input("what now").run()
     assert "4 of 4 questions" in [c.value for c in at.caption]

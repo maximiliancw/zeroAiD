@@ -133,7 +133,7 @@ leave your machine, except as requests to the endpoints you configure.
 `prek install` runs the lint, format and type checks as git hooks. `uv tool install --editable .`
 installs the working copy as the `zeroaid` command, which `zeroaid install` registers. After a
 change under `src/zeroaid/mod/`, close the game and run `zeroaid install-mod`.
-`zeroaid record <file>` captures the snapshot fixtures in `tests/`.
+`uv run python scripts/acceptance.py --record <file>` captures the snapshot fixtures in `tests/`.
 
 ## License
 

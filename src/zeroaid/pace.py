@@ -92,8 +92,12 @@ class Petra:
             return cls(pop_max=pop_max(snap))
 
         def level(bot: dict) -> int:
-            value = bot.get("difficulty")
-            return value if isinstance(value, int) and SANDBOX <= value <= VERY_HARD else MEDIUM
+            raw = bot.get("difficulty", MEDIUM)  # the game stores it as a string
+            try:
+                value = int(raw)
+            except (TypeError, ValueError, OverflowError):
+                return MEDIUM
+            return value if SANDBOX <= value <= VERY_HARD else MEDIUM
 
         bot = max(bots, key=level)
         return cls(level(bot), bot.get("behavior") or "random", pop_max(snap))

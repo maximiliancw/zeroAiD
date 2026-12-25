@@ -40,6 +40,12 @@ def test_medium_matches_the_petra_source():
     assert p.attacks and p.expansion_units == 70
 
 
+def test_the_difficulty_arrives_as_a_string_from_the_game():
+    # g_InitAttributes keeps AIDiff as a string; the easy match of 2026-12-25 was read as medium.
+    assert Petra.from_snapshot({"enemies": [bot("2")]}).name == "easy"
+    assert Petra.from_snapshot({"enemies": [bot("x")]}).name == "medium"
+
+
 def test_the_difficulty_scales_the_pace():
     """config.js:247-257: popScaling 0.5 below easy, 0.7 on easy; :281-286 worker targets;
     :310 no city phase below easy; attackPlan.js:186-194 smaller waves on the easy levels."""

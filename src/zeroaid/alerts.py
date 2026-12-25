@@ -71,7 +71,7 @@ TEMPLATES: dict[str, list[str]] = {
 
 EVENT_FRESH = 10.0  # game seconds an event counts as news (snapshots arrive every 2 s)
 RESOURCES = ("food", "wood", "stone", "metal")  # the game's vegetarianFood is part of food
-IDLE_WORSEN_STEP = 5  # workers; a smaller change waits for the cooldown instead of nagging
+IDLE_WORSEN_STEP = 5  # workers, or half the last count when that is more: a smaller change waits
 INCOME_RECENT = 60.0  # game seconds
 INCOME_PRIOR = 120.0  # game seconds before the recent window
 PACE_AFTER = 600.0  # game seconds before a low cap is a loss rather than the opening
@@ -259,7 +259,7 @@ class Alerts:
             # The same nag every minute is noise: speak up at once only when it got worse,
             # and back off while the same count keeps standing there.
             cooldown = c.idle_cooldown * 2 ** min(self._idle_repeats, 2)
-            if n - self._idle_n >= IDLE_WORSEN_STEP:
+            if n - self._idle_n >= max(IDLE_WORSEN_STEP, self._idle_n // 2):
                 self._idle_repeats = 0
                 self._idle_n = n
                 yield "idle", 0, "idle", {"n": n}

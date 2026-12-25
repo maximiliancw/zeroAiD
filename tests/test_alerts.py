@@ -211,6 +211,18 @@ def test_idle_flicker_around_the_threshold_keeps_the_cooldown():
     assert keys == [[], ["idle"], [], [], [], ["idle"]]
 
 
+def test_idle_worsening_is_relative_to_the_last_count():
+    # After a raid the idle count climbs for a while: 51, 56, 76 within ten seconds spoke thrice.
+    keys = run(
+        fresh(),
+        snap(10, idle=idle(51)),
+        snap(12, idle=idle(51)),
+        snap(16, idle=idle(56)),  # five more of fifty: noise
+        snap(22, idle=idle(76)),  # half again as many: news
+    )
+    assert keys == [[], ["idle"], [], ["idle"]]
+
+
 def test_idle_jump_restarts_the_cooldown_ladder():
     keys = run(
         fresh(),

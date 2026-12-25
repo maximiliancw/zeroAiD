@@ -54,8 +54,9 @@ PLAN_REQUEST = (
     " `PLAN: <goal> | by <m:ss> | <step>; <step>; <step>` (at most three steps): the current plan"
     " revised by the report and the recent conversation, or repeated if it still holds. A goal"
     " outlives a tip: keep it and its deadline until it is reached, missed, or the situation"
-    " changed, and set a deadline at least five minutes ahead. A NONE reply ends with the PLAN"
-    " line too."
+    " changed, and set a deadline at least five minutes ahead. The goal is a state we can reach"
+    " and check, such as a count, a building or a phase, never an ongoing duty like holding a"
+    " wall. A NONE reply ends with the PLAN line too."
 )
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 PLAN_LINE = re.compile(r"\bPLAN:[ \t]*(.*)$", re.MULTILINE)

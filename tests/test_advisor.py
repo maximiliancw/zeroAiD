@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from zeroaid.advisor import SYSTEM, Advisor, visible
+from zeroaid.advisor import PLAN_REQUEST, SYSTEM, Advisor, visible
 from zeroaid.config import Endpoint
 from zeroaid.modes import MODES
 
@@ -261,3 +261,7 @@ def test_a_tip_in_flight_across_reset_does_not_write_the_old_plan(tmp_path):
 
 def test_the_prompt_forbids_the_phase_while_the_report_marks_it_blocked():
     assert 'never while the report marks it "not yet allowed"' in SYSTEM
+
+
+def test_the_plan_request_wants_a_checkable_goal():
+    assert "never an ongoing duty" in PLAN_REQUEST

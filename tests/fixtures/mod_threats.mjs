@@ -19,8 +19,9 @@ const unit = (x, z, player = 2, cls = "Infantry") => ({
 	player,
 	visibility: "visible",
 	position: { x, z },
-	identity: { classes: ["Unit", cls] },
+	identity: { classes: ["Unit", cls, "Melee"] }, // Melee or Ranged: the game's own warrior test
 });
+const civilian = (x, z, cls) => ({ ...unit(x, z), identity: { classes: ["Unit", cls] } });
 
 const CASES = [
 	["no structures", [], [unit(0, 0)]],
@@ -38,6 +39,7 @@ const CASES = [
 	["nearest wins over first", [structure(140, 0, "Barracks"), structure(20, 0, "Tower")], [unit(0, 0)]],
 	["two players", [structure(50, 0)], [unit(0, 0, 2), unit(10, 0, 3)]],
 	["two classes, one player", [structure(50, 0)], [unit(0, 0, 2, "Infantry"), unit(10, 0, 2, "Cavalry")]],
+	["civilians and traders are no threat", [structure(50, 0)], [civilian(0, 0, "Civilian"), civilian(5, 0, "Trader")]],
 	["fogged units are dropped", [structure(50, 0)], [{ ...unit(0, 0), visibility: "fogged" }]],
 	// One army of 12 passing a house, a field and a tower is one group, named after the nearest building.
 	["one army near three buildings", [structure(0, 0, "House"), structure(200, 0, "Field"), structure(400, 0, "Tower")],
@@ -51,7 +53,7 @@ function load(file, enemies) {
 		g_ViewedPlayer: 1,
 		g_CivData: {},
 		g_WorkerTypes: [],
-		g_MilitaryTypes: [],
+		g_MilitaryTypes: ["Melee", "Ranged"],
 		Engine: {
 			ConfigDB_GetValue: () => "",
 			GuiInterfaceCall: (name) => (name === "GetNonGaiaEntities" ? enemies : []),

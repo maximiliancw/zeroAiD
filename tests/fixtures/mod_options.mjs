@@ -15,6 +15,15 @@ const OWN = [
 		identity: { classes: ["Structure", "CivCentre"] },
 		builder: { entities: ["unit_infantry"] },
 		trainer: { entities: ["unit_infantry"] },
+		production: { queue: [] },
+	},
+	// Houses and markets train too, and sit idle by design: they are no "idle building".
+	{
+		id: 3,
+		position: { x: 10, z: 0 },
+		identity: { classes: ["Structure", "House"] },
+		trainer: { entities: ["unit_woman"] },
+		production: { queue: [] },
 	},
 	{ id: 2, identity: { classes: ["Unit", "Infantry"] }, builder: { entities: ["unit_infantry"] } },
 ];
@@ -86,7 +95,7 @@ function load(file) {
 const { sandbox, state } = load(process.argv[2]);
 const snap = () => {
 	const snapshot = sandbox.zeroAiDSnapshot();
-	return { calls: state.templateCalls, build: Object.keys(snapshot.options.build), enemies: snapshot.enemies };
+	return { calls: state.templateCalls, build: Object.keys(snapshot.options.build), enemies: snapshot.enemies, idleTrainers: snapshot.idleTrainers };
 };
 
 const first = snap();

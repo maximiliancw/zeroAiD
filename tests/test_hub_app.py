@@ -4,7 +4,7 @@ import pytest
 from hubdata import DAY_MS, FIRST_ID, write_history
 from streamlit.testing.v1 import AppTest
 
-from zeroaid.hub import app
+from zeroaid.hub import app, history
 from zeroaid.hub.views import _common
 
 
@@ -44,8 +44,8 @@ def empty(tmp_path, monkeypatch):
 
 def texts(at: AppTest) -> str:
     """Everything the page printed as text, to look a phrase up in."""
-    parts = [el.value for kind in (at.title, at.header, at.subheader, at.markdown, at.caption)
-             for el in kind]  # fmt: skip
+    kinds = (at.title, at.header, at.subheader, at.markdown, at.text, at.caption)
+    parts = [el.value for kind in kinds for el in kind]
     parts += [f"{m.label} {m.value}" for m in at.metric]
     return "\n".join(parts)
 
@@ -119,6 +119,18 @@ def test_match_shows_the_newest_review_with_its_stats_and_timeline(reviews):
     assert at.selectbox[0].options[0].endswith(" · mace · 20:00")
 
 
+def test_model_written_plans_are_shown_as_text_not_markdown(reviews, monkeypatch):
+    evil = "![x](http://evil.example/p.png) [a](http://evil.example)"
+    monkeypatch.setattr(history.Match, "plan_steps", property(lambda self: [(evil, 2)]))
+    for page in ("match", "advisor"):
+        at = run_page(page)
+        assert not at.exception
+        assert f"1. {evil} (×2)" in [el.value for el in at.text]
+        assert not any(
+            evil in el.value for el in at.markdown
+        )  # st.markdown would have rendered the image and link
+
+
 def test_match_honours_the_selected_match(reviews):
     at = AppTest.from_function(selected_script, args=(FIRST_ID,), default_timeout=60).run()
     assert not at.exception
@@ -149,7 +161,7 @@ def test_match_timeline_shows_blanks_and_a_marker_never_none(reviews):
     assert "None" not in timeline.to_string()
     assert list(timeline["Text"]).count("(no tip)") == 2
     assert timeline.loc[timeline["Kind"] == "tip", "Question"].eq("").all()
-    assert "1. town | by 12:00" in texts(at)
+    assert "2. town | by 12:00" in texts(at)
 
 
 def test_the_advisor_owns_up_to_records_it_cannot_place(reviews):

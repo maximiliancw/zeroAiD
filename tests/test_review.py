@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 from snapshots import snap
@@ -66,7 +67,8 @@ def test_review_says_when_the_population_reached_petra(tmp_path):
     r = Review(tmp_path)
     for t, pop in ((0, 100), (600, 160)):
         r.add(snap(t, pop=pop, popCap=200))
-    assert "The population reached Petra's 150-unit mark at 10:00." in r.finish().read_text()
+    text = r.finish().read_text()
+    assert "The population reached Petra's 150-unit mark between 0:00 and 10:00." in text
 
 
 def test_review_does_not_claim_a_crossing_it_never_saw(tmp_path):
@@ -191,3 +193,31 @@ def test_render_without_a_cap_reading_claims_nothing_about_the_cap():
     assert "Peak population 5 (max 300)" in text
     assert "of a cap" not in text
     assert "The population never reached Petra's 150-unit mark (5 at best)" in text
+
+
+def test_samples_stay_on_the_grid_and_a_phase_change_is_dated_exactly(tmp_path):
+    r = Review(tmp_path)
+    for t, phase in ((0, "village"), (31, "village"), (59, "village"), (60, "village"),
+                     (75, "town"), (90, "town")):  # fmt: skip
+        r.add(snap(t, phase=phase))
+    got = [(s["time"], s["phase"]) for s in samples(tmp_path)]
+    # 31 does not push the next sample to 61: 60 is still taken. 75 is off the grid, a phase change.
+    assert got == [(0, "village"), (31, "village"), (60, "village"), (75, "town"), (90, "town")]
+    assert "Phases: village at 0:00, town at 1:15." in r.finish().read_text()
+
+
+def test_a_restart_mid_match_does_not_write_a_review_of_the_running_match(tmp_path):
+    Review(tmp_path).add(snap(0, match=5))  # the first advisor was killed: no review yet
+    r = Review(tmp_path)
+    r.add(snap(300, match=5))
+    assert not (tmp_path / "5.md").exists(), "the match is still running"
+
+
+def test_a_pause_review_is_rendered_again_once_the_match_went_on(tmp_path):
+    first = Review(tmp_path)
+    first.add(snap(0, match=111))
+    first.finish()  # a pause longer than 10 s writes a provisional review
+    os.utime(tmp_path / "111.md", ns=(1, 1))  # ... which is older than what follows
+    first.add(snap(600, match=111, pop=40))  # the match went on, then the advisor was killed
+    Review(tmp_path).add(snap(0, match=222))
+    assert "10:00" in (tmp_path / "111.md").read_text()

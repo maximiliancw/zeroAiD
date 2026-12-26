@@ -1,11 +1,14 @@
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from snapshots import snap
 
 from zeroaid import cli, service
 from zeroaid.cli import install_mod, main
+from zeroaid.review import Review
 
 
 def test_install_mod_copies_packaged_mod(tmp_path):
@@ -135,8 +138,15 @@ def test_check_reports_the_game_config_entry(tmp_path, monkeypatch, capsys):
 
     user_cfg.parent.mkdir(parents=True)
     user_cfg.write_text('mod.enabledmods = "mod public zeroaid"\n')
+    monkeypatch.delenv(
+        "OPENAI_API_KEY", raising=False
+    )  # base_url "x" is not https: no key, no FAIL
     assert main(["--config", str(cfg), "check"]) == 0
     assert "PASS  zeroaid enabled in the game's config" in capsys.readouterr().out
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert main(["--config", str(cfg), "check"]) == 1
+    assert "FAIL  LLM API key: withheld from x: use https" in capsys.readouterr().out
 
 
 def test_check_reports_a_failing_keychain_and_an_unknown_key(tmp_path, monkeypatch, capsys):
@@ -155,8 +165,13 @@ def test_check_reports_a_failing_keychain_and_an_unknown_key(tmp_path, monkeypat
     assert "FAIL  Invalid config" in capsys.readouterr().out
 
 
-def test_run_exits_when_already_running(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(service, "LOCK_PORT", 47898)
+@pytest.fixture
+def lock_in_tmp(tmp_path, monkeypatch):
+    """The single-instance lock file lives beside the config: keep it out of the real one."""
+    monkeypatch.setattr(service, "config_path", lambda: tmp_path / "config.toml")
+
+
+def test_run_exits_when_already_running(tmp_path, lock_in_tmp, capsys):
     held = service.acquire_lock()
     try:
         assert main(["--config", str(write_config(tmp_path)), "run"]) == 1
@@ -190,22 +205,29 @@ def test_review_command_prints_the_last_review(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out == "# Match 1 — 20:00\n"
 
 
-def test_run_writes_the_review_when_interrupted(tmp_path, monkeypatch):
-    from snapshots import snap
+def stub_runner(loop, seen):
+    """A Runner whose loop is `loop(runner)`; `seen` records how its pool was shut down."""
 
-    from zeroaid import cli
-    from zeroaid.review import Review
-
-    class Interrupted:
+    class Stub:
         def __init__(self, cfg, reviews_dir=None):
             self.review = Review(reviews_dir)
+            self.pool = SimpleNamespace(shutdown=lambda **kw: seen.update(shutdown=kw))
+
+        def finish_review(self):
+            self.review.finish()
 
         def loop(self, idle_exit=None):
-            self.review.add(snap(0))
-            raise KeyboardInterrupt  # Ctrl-C during a match
+            loop(self)
 
-    monkeypatch.setattr(cli, "Runner", Interrupted)
-    monkeypatch.setattr(service, "LOCK_PORT", 47899)
+    return Stub
+
+
+def test_run_writes_the_review_when_interrupted(tmp_path, monkeypatch, lock_in_tmp):
+    def interrupted(runner):
+        runner.review.add(snap(0))
+        raise KeyboardInterrupt  # Ctrl-C during a match
+
+    monkeypatch.setattr(cli, "Runner", stub_runner(interrupted, {}))
     assert main(["--config", str(write_config(tmp_path)), "run"]) == 0
     assert (tmp_path / "reviews/1.md").is_file()
 
@@ -344,3 +366,66 @@ def test_status_shows_the_hub(tmp_path, monkeypatch, capsys):
     reachable.append(True)
     assert main(["status"]) == 0
     assert "Hub: registered, reachable at http://127.0.0.1:8521" in capsys.readouterr().out
+
+
+def test_run_frees_the_lock_and_does_not_wait_for_workers(tmp_path, monkeypatch):
+    """A call still in flight after the idle exit has nobody to tell: waiting for it would hold
+    the lock, and the next match's advisor would meet "already running"."""
+    seen = {}
+    monkeypatch.setattr(cli, "Runner", stub_runner(lambda runner: None, seen))
+    lock = SimpleNamespace(close=lambda: seen.update(lock="closed"))
+    monkeypatch.setattr(service, "acquire_lock", lambda: lock)
+    assert main(["--config", str(write_config(tmp_path)), "run", "--exit-when-idle"]) == 0
+    assert seen == {"lock": "closed", "shutdown": {"wait": False, "cancel_futures": True}}
+
+
+def test_commands_that_need_a_config_say_where_it_should_be(tmp_path, capsys):
+    missing = str(tmp_path / "none.toml")
+    for command in ("run", "check", "install"):
+        assert main(["--config", missing, command]) == 2
+        out = capsys.readouterr().out
+        assert "No config file" in out or "Create the config file" in out
+
+
+def test_install_without_a_persistent_exe_or_a_loaded_service_fails(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(service, "game_running", lambda: False)
+    monkeypatch.setattr(service, "persistent_exe", lambda: None)
+    assert main(["--config", str(write_config(tmp_path)), "install"]) == 1
+    assert "uv tool install zeroaid" in capsys.readouterr().out
+    monkeypatch.setattr(service, "persistent_exe", lambda: Path("/x/zeroaid"))
+    monkeypatch.setattr(service, "install_service", lambda exe, watch: (tmp_path / "svc", False))
+    assert main(["--config", str(write_config(tmp_path)), "install"]) == 1
+    assert "written but not loaded" in capsys.readouterr().out
+
+
+def test_review_command_reports_an_unreadable_review(tmp_path, capsys):
+    (tmp_path / "reviews/1.md").mkdir(parents=True)  # a directory where the file should be
+    assert main(["--config", str(tmp_path / "config.toml"), "review"]) == 1
+    assert "Could not read" in capsys.readouterr().out
+
+
+def test_check_names_an_unreadable_game_config(tmp_path):
+    ok, detail = cli._enabled(tmp_path)  # a directory is not a file
+    assert not ok and str(tmp_path) in detail
+
+
+def test_ctrl_c_ends_a_command_quietly(monkeypatch):
+    def interrupted():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "status", interrupted)
+    assert main(["status"]) == 0
+
+
+def test_a_hub_that_never_listens_is_reported_and_stopped(tmp_path, monkeypatch, capsys):
+    fake_hub(monkeypatch)
+    monkeypatch.setattr(cli, "wait_for_port", lambda port, proc: False)
+    main(["--config", str(tmp_path / "c.toml"), "hub"])
+    assert "The hub did not start" in capsys.readouterr().out
+    assert FakeProc.started[0].code is not None
+
+
+def test_wait_for_port_gives_up_when_the_process_exits():
+    proc = FakeProc([])
+    proc.code = 1  # Streamlit died on start
+    assert not cli.wait_for_port(8521, proc)

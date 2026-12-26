@@ -57,6 +57,19 @@ def test_api_key_comes_from_env_with_local_fallback(monkeypatch):
     assert cfg.llm.api_key() == "secret"
 
 
+def test_api_key_goes_only_to_https_or_loopback(monkeypatch, caplog):
+    monkeypatch.setenv("OPENAI_API_KEY", "secret")
+
+    def key(url):
+        return Config.model_validate({"voice": False, "llm": LLM | {"base_url": url}}).llm.api_key()
+
+    assert key("https://api.example.com/v1") == "secret"
+    assert key("http://localhost:8080/v1") == key("http://127.0.0.1:8080/v1") == "secret"
+    assert key("http://[::1]:8080/v1") == "secret"
+    assert key("http://api.example.com/v1") == key("http://10.0.0.5:8080/v1") == "none"
+    assert "neither https nor loopback" in caplog.text
+
+
 def test_api_key_from_keychain_wins_over_env(monkeypatch):
     calls = []
 

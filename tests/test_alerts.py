@@ -296,6 +296,12 @@ def test_old_events_are_not_announced_after_restart():
     assert run(fresh(), snap(600, events=[old, fresh_attack], popCap=200)) == [["attack"]]
 
 
+def test_events_between_far_apart_snapshots_are_still_news():
+    """At a fast game speed two snapshots are further apart than the freshness window."""
+    event = attack(5) | {"time": 105.0}
+    assert run(fresh(), snap(100), snap(120, events=[event])) == [[], ["attack"]]
+
+
 SPEND_OPTIONS = {
     "build": {"Fortress": {"wood": 1000, "stone": 1000}, "House": {"wood": 150}, "Field": {}},
     "train": {"Archer": {"food": 50, "wood": 50}},

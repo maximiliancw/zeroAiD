@@ -10,7 +10,7 @@ import sys
 import time
 import webbrowser
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from importlib.resources import as_file, files
 from importlib.util import find_spec
 from pathlib import Path
@@ -32,6 +32,7 @@ from zeroaid.config import (
 from zeroaid.voice import RATE, SpeechQueue, Voice
 
 log = logging.getLogger("zeroaid")
+DOCS = "https://maximiliancw.github.io/zeroAiD/configuration/"
 ENABLE_HINT = "In 0 A.D.: Settings → Mod Selection → zeroaid → Enable → Save and Restart."
 
 
@@ -55,6 +56,9 @@ STATUS = {
 
 BRIEF_MAX_AGE = 60.0  # seconds of game time
 TIP_AFTER_ALERT = 30.0  # game seconds of quiet after an alert before a tip is worth asking for
+# game seconds a tip may take; its report is older than this when it arrives late
+TIP_MAX_AGE = 90.0
+ALERT_MEMORY = 300.0  # game seconds an alert stays in the tip prompt's "already given" list
 HUB_START_TIMEOUT = 30.0  # seconds the hub gets to accept connections
 HUB_MISSING = 'The hub needs Streamlit, which is an optional extra: uv tool install "zeroaid[hub]"'
 
@@ -81,12 +85,13 @@ class Runner:
         self.speech: SpeechQueue | None = None
         self.voice: Voice | None = None
         self.talk_started: float | None = None
-        self.match = None
+        self.match: int | None = None
         self.alerts = Alerts(cfg.alerts)
-        self.recent: deque[str] = deque(maxlen=12)  # what the tip prompt must not repeat
+        self.recent: deque[tuple[float, str]] = deque(maxlen=12)  # (game time, text): not repeated
         self.next_tip = 0.0
         self.last_alert_time = -math.inf
         self.tip_sig: tuple | None = None
+        self._tip: Future | None = None  # one tip at a time: two could overwrite each other's plan
         self._failing = False
         self._last_error = -math.inf
 
@@ -100,6 +105,10 @@ class Runner:
         elif show:
             show()
         log.info("%s: %s", kind, text)
+
+    def _recent_alerts(self, now: float) -> list[str]:
+        """The alerts of the last ALERT_MEMORY game seconds, with their time."""
+        return [f"[{digest.mmss(t)}] {text}" for t, text in self.recent if now - t <= ALERT_MEMORY]
 
     def on_snapshot(self, snap: dict) -> None:
         try:
@@ -125,31 +134,45 @@ class Runner:
                     snap["civBonuses"],
                     snap.get("civTechs") or [],
                     snap["time"],
+                    self.match,
                 )
         for alert in self.alerts.evaluate(self.bridge.history):
-            self.recent.append(alert.text)
+            self.recent.append((snap["time"], alert.text))
             self.last_alert_time = snap["time"]
             self.say("alert", alert.text)
-        if snap["time"] >= self.next_tip:
+        if snap["time"] >= self.next_tip and (self._tip is None or self._tip.done()):
             if snap["time"] - self.last_alert_time < TIP_AFTER_ALERT:
                 return  # an alert just spoke: a tip now would only repeat it
             self.next_tip = snap["time"] + self.cfg.tip_seconds
             if (sig := digest.signature(snap)) != self.tip_sig:
                 self.tip_sig = sig
-                report = digest.render(self.bridge.history, list(self.recent))
-                self.pool.submit(self.tip, report, snap["time"])
+                report = digest.render(self.bridge.history, self._recent_alerts(snap["time"]))
+                self._tip = self.pool.submit(self.tip, report, snap["time"], self.match)
 
-    def tip(self, report: str, game_time: float) -> None:
-        if text := self._guard(self.advisor.tip, report, game_time):
+    def tip(self, report: str, game_time: float, match: int | None) -> None:
+        def wanted() -> bool:
+            # A tip that took long describes a game that has moved on: drop it, as a new match's.
+            last = next(reversed(self.bridge.history), None)  # one read: poll() may clear
+            late = last is not None and last["time"] - game_time > TIP_MAX_AGE
+            if late and match == self.match:
+                self.tip_sig = None  # dropped unspoken: the same situation may be asked again
+            return match == self.match and not late
+
+        text = self._guard(self.advisor.tip, report, game_time, wanted)
+        if text:
             self.say("tip", text)
 
-    def brief(self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float) -> None:
-        if text := self._guard(self.advisor.brief, civ, bonuses, techs, game_time):
+    def brief(
+        self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float, match: int | None
+    ) -> None:
+        text = self._guard(self.advisor.brief, civ, bonuses, techs, game_time)
+        if text and match == self.match:
             self.say("answer", text)  # answer priority: an alert must not cut the brief off
 
     def ask(self, question: str) -> None:
         # Runs in a worker: copy the history once, the main thread keeps appending to it.
         history = list(self.bridge.history)
+        match = self.match
         if not history:
             self.say("answer", "I cannot see the game yet, Your Highness.", chat=False)
             return
@@ -160,16 +183,24 @@ class Runner:
             nonlocal spoken
             if spoken:  # a retry after a mid-stream drop would say the opening twice
                 return True
-            report = digest.render(history, list(self.recent))
+            report = digest.render(history, self._recent_alerts(history[-1]["time"]))
             for sentence in self.advisor.answer(question, report, history[-1]["time"]):
+                if match != self.match:
+                    return True  # a new match began: the rest is not for its chat
                 self.say("answer", sentence)
                 spoken = True
             return spoken
 
         # False: the model said nothing visible. None: the call failed (announced once).
         done = self._guard(answer, announce_failure=True, retries=1)
-        if done is False or (done is None and was_failing):
+        if match == self.match and (done is False or (done is None and was_failing)):
             self.say("answer", CANNOT_ANSWER, chat=False)
+
+    def finish_review(self) -> None:
+        try:
+            self.review.finish()
+        except Exception as e:  # a review that cannot render must not end the loop or the exit
+            self._warn("review failed: %s", e)
 
     def _warn(self, msg: str, *args) -> None:
         """Log a recurring failure at most once a minute: the loop runs every half second."""
@@ -221,15 +252,16 @@ class Runner:
             now = time.monotonic()
             if now >= next_poll:
                 next_poll = now + 0.5
-                if snap := self.bridge.poll():
-                    try:
+                try:
+                    if snap := self.bridge.poll():
                         self.on_snapshot(snap)
-                    except Exception as e:  # one bad snapshot must not end the match
-                        self._warn("snapshot %s failed: %s", snap.get("seq"), e)
+                except Exception as e:  # one bad snapshot must not end the match
+                    self._warn("snapshot failed: %s", e)
                 if (state := self.bridge.status()) != status:
                     status = state
                     if state == "stale":
-                        self.review.finish()  # the match ended: the chat is gone, the file stays
+                        # Ended or only paused: write what there is, the next finish rewrites it.
+                        self.finish_review()
                     print(STATUS[state], flush=True)
                 alive = max(started, self.bridge.last_write)
                 if idle_exit is not None and now - alive > idle_exit:
@@ -256,8 +288,15 @@ def run(cfg: Config, exit_when_idle: bool = False, reviews_dir: Path | None = No
     try:
         runner.loop(service.IDLE_EXIT if exit_when_idle else None)
     finally:
-        runner.review.finish()  # a match still running when the advisor exits keeps its review
-    runner.pool.shutdown(wait=True)  # lets a running answer finish
+        runner.finish_review()  # a match still running when the advisor exits keeps its review
+        lock.close()  # the next match's advisor must not meet "already running"
+        # launchd appends forever: rotate on exit, so the live log stays intact while we write
+        # to it and the next launch starts a fresh file.
+        if (service_log := service.log_file()) is not None:
+            service.rotate(service_log)
+        # Nobody plays any more, so a running call has no one to tell: do not wait for it.
+        # ponytail: the interpreter still joins a call in flight at exit, at most the LLM timeout.
+        runner.pool.shutdown(wait=False, cancel_futures=True)
     return 0
 
 
@@ -302,6 +341,11 @@ def check(cfg: Config) -> int:
             ),
         ),
     ]
+    for label, ep in (("LLM", cfg.llm), ("STT", cfg.stt), ("TTS", cfg.tts)):
+        has_key = ep is not None and (ep.api_key_keychain or os.environ.get(ep.api_key_env))
+        if ep is not None and has_key and not ep.trusted:
+            detail = f"withheld from {ep.base_url}: use https or a loopback host"
+            results.append((f"{label} API key", False, detail))
     if cfg.voice:
         assert cfg.stt and cfg.tts
         try:  # building the voice reads the speech keys: a keychain failure is a FAIL line
@@ -327,7 +371,7 @@ def _game_closed() -> bool:
 
 def install(path: Path) -> int:
     if not path.exists():
-        print(f"Create the config file first: {path} (see the README).")
+        print(f"Create the config file first: {path} (see {DOCS}).")
         return 2
     cfg = load(path)
     if not _game_closed():
@@ -382,7 +426,7 @@ def status() -> int:
     if (log := service.log_file()) and log.exists():
         print(f"Last log lines ({log}):")
         with log.open(errors="replace") as f:
-            print("".join(deque(f, maxlen=10)), end="")  # streams: the log is never rotated
+            print("".join(deque(f, maxlen=10)), end="")  # stream it: the log can be up to LOG_CAP
     elif sys.platform.startswith("linux"):
         print("Log: journalctl --user -u zeroaid -n 20")
     return 0
@@ -491,6 +535,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("review", help="print the review of the last finished match")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "openai"):  # one INFO line per request would swamp the service log
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     path = args.config or config_path()
     try:
         if args.command == "install-mod":
@@ -507,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "review":
             return show_review(review.folder(path))
         if not path.exists():
-            print(f"No config file at {path}. See the README for an example.")
+            print(f"No config file at {path}. See {DOCS} for an example.")
             return 2
         cfg = load(path)
         if args.command == "check":

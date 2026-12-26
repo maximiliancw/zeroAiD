@@ -22,15 +22,9 @@ def _breakdown(df: pd.DataFrame, key: str, title: str) -> None:
     st.subheader(title)
     groups = df.groupby(key).agg(matches=("id", "size"), median_pop_10=("pop_10", "median"))
     groups = groups.reset_index()
-    if len(groups) == 1:
-        g = groups.iloc[0]
-        st.write(
-            f"All {g['matches']} matches: {g[key]}, "
-            f"median population at 10:00 {_number(g['median_pop_10'])}."
-        )
-        return
-    _common.hbar(groups, "matches", key)
-    _common.hbar(groups, "median_pop_10", key, "median population at 10:00")
+    # The same two charts whatever the group count, so the two columns line up.
+    _common.donut(groups, "matches", key)
+    _common.hbar(groups, "median_pop_10", key, "median population at 10:00", height=170)
 
 
 def _over_matches(df: pd.DataFrame, columns: dict[str, str], label: str, mark=None) -> alt.Chart:

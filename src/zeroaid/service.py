@@ -1,5 +1,6 @@
 """Login service, enabling the mod in the game's user.cfg, and the single-instance lock."""
 
+import contextlib
 import os
 import plistlib
 import re
@@ -10,15 +11,14 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import IO
 
-from zeroaid.config import config_root
+from zeroaid.config import config_path, config_root
 
 LABEL = "io.github.maximiliancw.zeroaid"
 HUB_LABEL = f"{LABEL}.hub"
 HUB_PORT = 8521  # the analytics hub's default localhost port
-LOCK_PORT = 47816  # a fixed localhost port held while running: a cross-platform lock
 PORT_TIMEOUT = 0.3  # seconds one connection attempt to a localhost port may take
-KILL = ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"]  # Windows: stop the advisor
 HUB_KILL = ["taskkill", "/F", "/T", "/FI", "WINDOWTITLE eq zeroaid hub*"]  # stop the hub only
 IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exits
 ENABLED = re.compile(r'^(mod\.enabledmods\s*=\s*")([^"]*)(")', re.MULTILINE)
@@ -63,15 +63,32 @@ def game_running() -> bool:
     return subprocess.run(["pgrep", "-x", "pyrogenesis"], capture_output=True).returncode == 0
 
 
-def acquire_lock() -> socket.socket | None:
-    """Hold a localhost port as a single-instance lock; None if another zeroaid holds it."""
-    sock = socket.socket()
+def kill_advisor() -> list[str]:
+    """Windows: stop the advisor, but not this process or its parent: `zeroaid uninstall` itself
+    runs as zeroaid.exe (the tool shim parents Python), and /T would take it down mid-removal."""
+    skip = [x for pid in (os.getpid(), os.getppid()) for x in ("/FI", f"PID ne {pid}")]
+    return ["taskkill", "/F", "/T", "/IM", "zeroaid.exe", *skip]
+
+
+def acquire_lock() -> IO[str] | None:
+    """Hold a per-user lock file as the single-instance lock; None if another zeroaid holds it.
+    The OS drops the lock when the process dies or the returned file is closed."""
+    path = config_path().parent / "zeroaid.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = path.open("a+")
     try:
-        sock.bind(("127.0.0.1", LOCK_PORT))
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        sock.close()
+        f.close()
         return None
-    return sock
+    return f
 
 
 def uv_cache_dir() -> Path | None:
@@ -93,6 +110,16 @@ def persistent_exe() -> Path | None:
     if cache and Path(found).resolve().is_relative_to(cache.resolve()):
         return None
     return Path(found)
+
+
+LOG_CAP = 10_000_000  # bytes a log may reach before it moves aside
+
+
+def rotate(path: Path) -> None:
+    """Move a log past `LOG_CAP` to `<name>.1` (one backup); a missing or busy one is left alone."""
+    with contextlib.suppress(OSError):  # no log yet, or two writers rotated at the same moment
+        if path.stat().st_size > LOG_CAP:
+            path.replace(path.with_name(path.name + ".1"))
 
 
 def log_file(
@@ -241,7 +268,7 @@ def _write_and_load(
 
 def install_service(exe: Path, watch: Path) -> tuple[Path, bool]:
     """Install the advisor service. Returns the main file and whether it loaded."""
-    return _write_and_load(service_files(exe, watch), "zeroaid.path", KILL)
+    return _write_and_load(service_files(exe, watch), "zeroaid.path", kill_advisor())
 
 
 def install_hub_service(exe: Path, port: int) -> tuple[Path, bool]:
@@ -261,7 +288,7 @@ def _remove(files: list[Path], enable: str, kill: list[str]) -> list[Path]:
 
 def uninstall_service() -> list[Path]:
     files = [path for path, _ in service_files(Path("zeroaid"), Path("state.json"))]
-    return _remove(files, "zeroaid.path", KILL)
+    return _remove(files, "zeroaid.path", kill_advisor())
 
 
 def service_file() -> Path:
@@ -280,7 +307,8 @@ def uninstall_hub_service() -> list[Path]:
 
 
 def port_open(port: int, timeout: float = PORT_TIMEOUT) -> bool:
-    """Whether something accepts connections on this localhost port."""
+    """Whether something accepts connections on this localhost port. Not who: the hub has no
+    authentication and listens on loopback only, so it is not for shared machines."""
     try:
         socket.create_connection(("127.0.0.1", port), timeout).close()
     except OSError:

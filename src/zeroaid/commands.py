@@ -32,6 +32,9 @@ ARMY = (
     "guard",
     "formation",
 )
+# Orders that put villagers back on the economy: the gather button, a click near a resource,
+# the idle-worker "back to work" button, and dropping a load off (they carry on gathering).
+WORK = ("gather", "gather-near-position", "back-to-work", "returnresource")
 HISTORY = 10  # matches the trend compares against
 
 
@@ -84,17 +87,20 @@ def _start(path: Path) -> dict:
     if not line.startswith("start "):
         return {}
     try:
-        return json.loads(line[len("start ") :])
+        start = json.loads(line[len("start ") :])
     except ValueError:
         return {}
+    return start if isinstance(start, dict) else {}
 
 
 def human(start: dict) -> int:
     """The player index that is not an AI. commands.txt records only human commands."""
-    players = start.get("settings", {}).get("PlayerData") or []
-    for index, player in enumerate(players, start=1):
-        if not player.get("AI"):
-            return index
+    try:
+        for index, player in enumerate(start["settings"]["PlayerData"], start=1):
+            if not player.get("AI"):
+                return index
+    except (AttributeError, TypeError, KeyError):  # a replay header of another shape
+        pass
     return 1
 
 
@@ -119,22 +125,25 @@ def parse(path: Path) -> tuple[list[Command], float]:
     who = human(start)
     turn, out = 0, []
     for line in path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("turn "):
-            turn = int(line.split()[1])
-        elif line.startswith("cmd "):
-            _, player, payload = line.split(" ", 2)
-            if int(player) != who:
-                continue
-            data = json.loads(payload)
-            out.append(
-                Command(
-                    turn=turn,
-                    type=data.get("type", "?"),
-                    entities=frozenset(data.get("entities") or ()),
-                    queued=bool(data.get("queued")),
-                    count=int(data.get("count") or 1),
+        try:
+            if line.startswith("turn "):
+                turn = int(line.split()[1])
+            elif line.startswith("cmd "):
+                _, player, payload = line.split(" ", 2)
+                if int(player) != who:
+                    continue
+                data = json.loads(payload)
+                out.append(
+                    Command(
+                        turn=turn,
+                        type=str(data.get("type", "?")),
+                        entities=frozenset(data.get("entities") or ()),
+                        queued=bool(data.get("queued")),
+                        count=int(data.get("count") or 1),
+                    )
                 )
-            )
+        except (ValueError, TypeError, AttributeError, IndexError):
+            continue  # one malformed line must not cost the whole review
     return out, turn * TURN_MS / 1000
 
 
@@ -164,7 +173,7 @@ def _longest_gap(gathers: Sequence[float], seconds: float) -> float:
 
 def analyse(commands: Sequence[Command], seconds: float) -> Stats:
     """The stats for a match that lasted `seconds` of game time."""
-    gathers = [c.time for c in commands if c.type == "gather"]
+    gathers = [c.time for c in commands if c.type in WORK]
     army = [c for c in commands if c.type in ARMY]
     rearm: list[float] = []
     for moved in army:
@@ -238,7 +247,7 @@ def stats_for(game: Path | None, folder: Path, match: int) -> Stats | None:
         return None
     try:
         commands, seconds = parse(path)
-    except (OSError, ValueError) as e:
+    except Exception as e:  # a replay is untrusted input: whatever it holds, the review goes on
         log.warning("could not read %s: %s", path, e)
         return None
     if not commands:

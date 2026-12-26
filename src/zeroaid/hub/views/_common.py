@@ -88,16 +88,39 @@ def frame(found: list[Match]) -> pd.DataFrame:
     return df
 
 
-def hbar(df: pd.DataFrame, x: str, y: str, label: str | None = None) -> None:
+# Categorical hues in a fixed order (blue, orange, aqua, yellow, magenta, green): the slices of a
+# donut keep their hue whatever their rank, and adjacent pairs stay apart for colour-blind readers.
+PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+
+
+def hbar(df: pd.DataFrame, x: str, y: str, label: str | None = None, height: int = 0) -> None:
     """A horizontal bar chart of column `x` per `y`, the longest bar on top."""
     st.altair_chart(
-        alt.Chart(df, mark="bar", height=80 + 30 * len(df)).encode(
+        alt.Chart(df, mark="bar", height=height or 80 + 30 * len(df)).encode(
             alt.X(f"{x}:Q", title=label or x), alt.Y(f"{y}:N", sort="-x", title=None)
         ),
         width="stretch",
     )
 
 
-def plan_lines(m: Match) -> str:
-    """The match's plan changes as a numbered markdown list, with how often one repeated."""
-    return "\n".join(f"1. {plan}{f' (×{n})' if n > 1 else ''}" for plan, n in m.plan_steps)
+def donut(df: pd.DataFrame, theta: str, key: str) -> None:
+    """A donut of column `theta` per `key`: each slice's share of the whole, its count beside it."""
+    share = alt.Theta(f"{theta}:Q", stack=True)
+    arc = alt.MarkDef("arc", innerRadius=55, outerRadius=95, stroke="white", strokeWidth=2)
+    ring = alt.Chart(df, mark=arc, height=260).encode(  # room for the labels outside the ring
+        share,
+        alt.Color(f"{key}:N", title=None, scale=alt.Scale(range=PALETTE)),
+        tooltip=[f"{key}:N", f"{theta}:Q"],
+    )
+    text = alt.MarkDef("text", radius=106, color="#616161")
+    labels = alt.Chart(df, mark=text).encode(share, text=f"{theta}:Q")
+    st.altair_chart(ring + labels, width="stretch")
+
+
+def show_plans(m: Match) -> None:
+    """The match's plan changes as numbered plain text, with how often one repeated.
+
+    The plans are model output: they go through st.text here, never st.markdown.
+    """
+    steps = enumerate(m.plan_steps, 1)
+    st.text("\n".join(f"{i}. {plan}{f' (×{n})' if n > 1 else ''}" for i, (plan, n) in steps))

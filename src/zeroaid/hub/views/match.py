@@ -74,7 +74,8 @@ def _timeline(m: Match) -> None:
         width="stretch",
     )
     if m.plans:
-        st.markdown("**Plan changes**\n" + _common.plan_lines(m))
+        st.markdown("**Plan changes**")
+        _common.show_plans(m)
 
 
 def render(found: list[Match]) -> None:

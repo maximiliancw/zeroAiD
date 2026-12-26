@@ -12,6 +12,7 @@ from zeroaid.service import (
 
 HOME = Path("/home/u")
 EXE = Path("/home/u/.local/bin/zeroaid")
+KILL_PREFIX = ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"]
 WATCH = HOME / "0ad/mods/user/moddata/zeroaid/state.json"
 
 
@@ -72,15 +73,23 @@ def test_windows_starts_at_login_and_idles():
     assert f'"{EXE}" run' in content and "--exit-when-idle" not in content
 
 
-def test_lock_is_exclusive(monkeypatch):
-    monkeypatch.setattr(service, "LOCK_PORT", 47899)
+def test_lock_is_exclusive_until_released(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "config_path", lambda: tmp_path / "config.toml")
     first = acquire_lock()
     assert first is not None
     assert acquire_lock() is None
     first.close()
     again = acquire_lock()
-    assert again is not None
+    assert again is not None, "closing the file releases the lock"
     again.close()
+
+
+def test_windows_stop_spares_this_process_and_its_parent(monkeypatch):
+    monkeypatch.setattr(service.os, "getpid", lambda: 111)
+    monkeypatch.setattr(service.os, "getppid", lambda: 222)
+    argv = service.kill_advisor()
+    assert argv[:5] == KILL_PREFIX
+    assert argv[5:] == ["/FI", "PID ne 111", "/FI", "PID ne 222"]
 
 
 def test_ephemeral_uvx_is_not_persistent(monkeypatch):
@@ -122,7 +131,8 @@ def test_linux_uninstall_reloads_systemd_after_removing_units(monkeypatch):
 
 
 def test_windows_uninstall_stops_the_running_advisor(monkeypatch):
-    assert ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"] in record_uninstall(monkeypatch, "win32")
+    kills = [c for c in record_uninstall(monkeypatch, "win32") if c[0] == "taskkill"]
+    assert kills[0][:5] == KILL_PREFIX
 
 
 def test_exe_inside_uv_cache_is_not_persistent(monkeypatch, tmp_path):
@@ -192,7 +202,7 @@ def test_uninstall_hub_service_removes_only_its_own_file(tmp_path, monkeypatch):
 
 def test_windows_hub_uninstall_spares_the_advisor(monkeypatch):
     calls = record_uninstall(monkeypatch, "win32")
-    assert ["taskkill", "/F", "/T", "/IM", "zeroaid.exe"] in calls
+    assert any(c[:5] == KILL_PREFIX for c in calls)
     monkeypatch.setattr(service.sys, "platform", "win32")
     hub_calls = []
     monkeypatch.setattr(service.subprocess, "run", lambda cmd, **kw: hub_calls.append(cmd))
@@ -206,3 +216,16 @@ def test_port_open_is_false_when_the_connection_fails(monkeypatch):
 
     monkeypatch.setattr(service.socket, "create_connection", refuse)
     assert not service.port_open(8521)
+
+
+def test_rotate_moves_only_a_log_past_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "LOG_CAP", 10)
+    service.rotate(tmp_path / "missing.log")  # nothing to do, no error
+    small = tmp_path / "small.log"
+    small.write_text("x")
+    service.rotate(small)
+    assert small.exists()
+    big = tmp_path / "big.log"
+    big.write_text("x" * 11)
+    service.rotate(big)
+    assert not big.exists() and (tmp_path / "big.log.1").read_text() == "x" * 11

@@ -1,4 +1,5 @@
 import json
+import os
 import random
 from pathlib import Path
 
@@ -23,7 +24,7 @@ def test_mmss():
 
 def test_render_trends_over_window():
     report = render([wood(0, 0), wood(150, 100), wood(300, 400)])
-    assert report.startswith("# Game report at 5:00")
+    assert "\n# Game report at 5:00\n" in report
     assert "wood 400 (+300)" in report
     assert "last 2:30" in report
 
@@ -46,10 +47,10 @@ def test_signature_ignores_small_changes_but_not_phase():
 def test_recorded_match_renders_and_evaluates():
     snaps = [json.loads(line) for line in FIXTURE.read_text().splitlines()]
     alerts = Alerts(AlertConfig(), random.Random(0))
-    for i in range(1, len(snaps) + 1):
-        alerts.evaluate(snaps[:i])
+    keys = [a.key for i in range(1, len(snaps) + 1) for a in alerts.evaluate(snaps[:i])]
+    assert keys == ["idle"]  # the recorded skirmish raises exactly one alert
     report = render(snaps)
-    assert report.startswith("# Game report at")
+    assert f"# Game report at {mmss(snaps[-1]['time'])}" in report
     assert f"Civilization: {snaps[-1]['civ']}" in report
 
 
@@ -114,7 +115,8 @@ def test_render_income_needs_history_and_gathered():
 def test_recorded_snapshot_shows_costs():
     fixture = Path(__file__).parent / "fixtures/skirmish_late.jsonl"
     report = render([json.loads(fixture.read_text())])
-    assert "affordable" in report or "need " in report
+    assert "Barracks (wood 200, stone 100; affordable)" in report
+    assert "Wonder (wood 1000, stone 1500, metal 1000; need 661 metal)" in report
 
 
 def test_render_names_the_shortcuts_and_the_town_bell():
@@ -181,3 +183,43 @@ def test_report_says_why_the_next_phase_is_not_yet_allowed():
     assert "not yet allowed" not in render(
         [snap(10, nextPhase=nxt, researching=["phase_city_cart"])]
     )
+
+
+def section(report, name):
+    return report.split(f"## {name}")[1].split("##")[0]
+
+
+def test_recent_events_render_each_type_drop_old_ones_and_keep_the_last_five():
+    events = [
+        {"time": 5, "type": "attack", "target": "House", "attacker": 2},  # older than the window
+        {"time": 200, "type": "attack", "target": "House", "attacker": 2},
+        {"time": 210, "type": "phase", "phase": "town", "state": "started"},
+        {"time": 220, "type": "tribute", "from": 3, "amounts": {"wood": 100}},
+        {"time": 230, "type": "wonder"},
+    ]
+    report = render([snap(240, events=events)])
+    assert "- 0:05" not in report
+    assert "- 3:20 attack on our house by player 2" in report
+    assert "- 3:30 phase town started" in report
+    assert "- 3:40 tribute from player 3: {'wood': 100}" in report
+    assert "- 3:50 wonder" in report
+    assert "- none" in section(render([snap(400, events=events)]), "Recent events")
+    many = [{"time": 100 + i, "type": "wonder"} for i in range(8)]
+    last = section(render([snap(110, events=many)]), "Recent events")
+    assert last.count("- 1:") == 5 and "- 1:47" in last and "- 1:42" not in last
+
+
+def test_construction_and_research_lines():
+    report = render([snap(60, foundations={"House": 2}, researching=["gather_wicker_baskets"])])
+    assert "- Under construction: house 2\n" in report
+    assert "- Researching: gather_wicker_baskets\n" in report
+    assert "- Under construction: none\n- Researching: nothing\n" in render([snap(60)])
+
+
+def test_the_fixed_text_opens_every_report_so_a_server_can_cache_it():
+    keys = {"backtowork": "Y"}
+    first, second = render([snap(60, hotkeys=keys)]), render([snap(180, hotkeys=keys)])
+    shared = os.path.commonprefix([first, second])
+    assert "- Y: send the selected units back to their last task" in shared
+    assert "Town bell" in shared and "- Petra's attacks:" in shared and "Petra (" in shared
+    assert shared.endswith("# Game report at ")  # the clock is the first thing that changes

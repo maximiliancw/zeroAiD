@@ -1,6 +1,8 @@
 """Configuration: endpoints, alert thresholds and the 0 A.D. user data folder."""
 
 import functools
+import ipaddress
+import logging
 import os
 import subprocess
 import sys
@@ -8,11 +10,14 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from zeroaid.modes import MODES, Mode
+
+log = logging.getLogger(__name__)
 
 
 @functools.cache  # one keychain read per item; a failure is not cached
@@ -42,7 +47,28 @@ class Endpoint(BaseModel):
     answer_effort: Literal["off", "low", "high", "max"] | None = None
     tip_effort: Literal["off", "low", "high", "max"] | None = None
 
+    @functools.cached_property
+    def trusted(self) -> bool:
+        """https, or a loopback host: the only places the key may go over the wire."""
+        url = urlsplit(self.base_url)
+        host = url.hostname or ""
+        try:
+            ok = (
+                url.scheme == "https"
+                or host == "localhost"
+                or ipaddress.ip_address(host).is_loopback
+            )
+        except ValueError:
+            ok = False
+        if not ok:  # once per endpoint: the property is cached, api_key() runs on every request
+            log.warning(
+                "not sending the API key to %s: it is neither https nor loopback", self.base_url
+            )
+        return ok
+
     def api_key(self) -> str:
+        if not self.trusted:
+            return "none"
         if self.api_key_keychain:
             return _keychain(self.api_key_keychain)
         # Local servers ignore the key, but the OpenAI client requires one.
@@ -104,7 +130,7 @@ class Config(BaseModel):
     tts: Speech | None = None
     voice: bool = True
     mode: Mode = "advisor"
-    # Game seconds between tips; overrides the mode's pace (README documents it).
+    # Game seconds between tips; overrides the mode's pace (see docs/configuration.md).
     tip_interval: float | None = None
     civ_brief: bool = True  # speak the civilization's bonuses and technologies once at match start
     llm_timeout: float = 15

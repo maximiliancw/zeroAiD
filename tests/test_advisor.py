@@ -1,7 +1,14 @@
 import json
 from types import SimpleNamespace
 
-from zeroaid.advisor import PLAN_REQUEST, SYSTEM, Advisor, visible
+from zeroaid.advisor import (
+    BRIEF_SYSTEM,
+    PLAN_REQUEST,
+    RECENT_CHARS,
+    SYSTEM,
+    Advisor,
+    visible,
+)
 from zeroaid.config import Endpoint
 from zeroaid.modes import MODES
 
@@ -61,6 +68,12 @@ def test_answer_never_speaks_think_blocks(tmp_path):
     assert list(adv.answer("?", "# r", 1.0)) == ["Build houses."]
 
 
+def test_a_tip_the_caller_no_longer_wants_is_not_remembered_or_logged(tmp_path):
+    adv, _ = advisor(tmp_path, content="Scout the north.")
+    assert adv.tip("# r", 1.0, wanted=lambda: False) is None
+    assert not adv.recent and not (tmp_path / "log.jsonl").exists()
+
+
 def test_tip_none_and_think(tmp_path):
     assert advisor(tmp_path, content="NONE")[0].tip("# r", 1.0) is None
     assert advisor(tmp_path, content="None.")[0].tip("# r", 1.0) is None
@@ -82,7 +95,7 @@ def test_a_leaked_think_block_holds_speech_without_the_reasoning_flag(tmp_path):
     # The endpoint is not configured for reasoning, but the server leaks a block anyway. The
     # preamble is already spoken by then; what matters is that the answer is not cut short.
     adv, _ = advisor(
-        tmp_path, chunks=["Let me think. ", " thinking", "hmm", "</think>", "Build houses now."]
+        tmp_path, chunks=["Let me think. ", "<think>", "hmm", "</think>", "Build houses now."]
     )
     assert list(adv.answer("?", "# r", 1.0)) == ["Let me think.", "Build houses now."]
 
@@ -283,3 +296,58 @@ def test_the_prompt_forbids_the_phase_while_the_report_marks_it_blocked():
 
 def test_the_plan_request_wants_a_checkable_goal():
     assert "never an ongoing duty" in PLAN_REQUEST
+
+
+def test_the_word_thinking_in_an_ordinary_reply_does_not_hold_speech(tmp_path):
+    adv, _ = advisor(tmp_path, chunks=["Keep thinking about wood. ", "Then build a house."])
+    stream = adv.answer("?", "# r", 1.0)
+    assert next(stream) == "Keep thinking about wood."  # spoken before the stream ends
+    assert list(stream) == ["Then build a house."]
+
+
+def test_plan_inside_a_sentence_is_prose_not_the_marker(tmp_path):
+    adv, _ = advisor(tmp_path, content="Our PLAN: hold the wall is sound, Your Highness.")
+    assert adv.tip("# r", 1.0) == "Our PLAN: hold the wall is sound, Your Highness."
+    assert adv.plan is None
+
+
+def test_an_exchange_is_one_recent_entry_so_rotation_cannot_orphan_an_answer(tmp_path):
+    adv, _ = advisor(tmp_path, chunks=["Build a house."])
+    for i in range(9):
+        list(adv.answer(f"q{i}", "# r", float(i)))
+    assert len(adv.recent) == 8
+    assert all("Player:" in e and "\nYou:" in e for e in adv.recent)
+    assert adv.recent[0].startswith("[0:01] Player: q1")
+
+
+def test_a_long_answer_is_cut_in_the_recent_conversation(tmp_path):
+    adv, _ = advisor(tmp_path, chunks=["Word " * 400 + "end."])
+    list(adv.answer("?", "# r", 1.0))
+    assert len(adv.recent[0]) == RECENT_CHARS
+
+
+def test_an_answer_or_brief_in_flight_across_reset_is_not_remembered(tmp_path):
+    adv, fake = advisor(tmp_path, chunks=["Build a house."], content="We mine metal.")
+    stream = adv.answer("?", "# r", 1.0)
+    assert next(stream) == "Build a house."
+    adv.reset()  # the new match starts while the old answer is still streaming
+    assert list(stream) == []
+    assert not adv.recent
+    create = fake.create
+    fake.create = lambda **kw: (adv.reset(), create(**kw))[1]
+    assert adv.brief("athen", BONUSES, [], 0.0) == "We mine metal."
+    assert not adv.recent
+
+
+def test_the_brief_has_its_own_system_prompt_without_the_answer_rules(tmp_path):
+    adv, fake = advisor(tmp_path, content="We mine metal.")
+    adv.brief("athen", BONUSES, TECHS, 0.0)
+    system = fake.calls[0]["messages"][0]["content"]
+    assert system == BRIEF_SYSTEM
+    assert "Options" not in system and "recommendation" not in system
+    assert "three short sentences" not in system
+    assert "recommendation" not in fake.calls[0]["messages"][1]["content"]
+
+
+def test_a_factual_question_gets_no_unrequested_recommendation():
+    assert "A factual question gets the fact" in SYSTEM

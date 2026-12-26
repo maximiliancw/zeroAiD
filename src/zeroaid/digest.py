@@ -16,6 +16,7 @@ from zeroaid.alerts import (
 )
 
 TREND_WINDOW = 180.0  # game seconds
+EVENT_WINDOW = 120.0  # game seconds an event stays in the report; older ones are history
 # What each key the mod reports does. The key itself comes from the game, which maps its scancode
 # names to the player's keyboard layout: "Y" is "Z" on a German keyboard.
 SHORTCUTS: dict[str, str] = {
@@ -76,17 +77,30 @@ def _income(history: Sequence[dict]) -> list[str]:
     ]
 
 
-def _pace(s: dict) -> list[str]:
-    """Petra's own pace at this match's difficulty, and what its rules would have given it in
-    our place: the yardstick the advisor measures the player against."""
-    petra = pace.Petra.from_snapshot(s)
-    town = petra.town_pop
-    lines = [
+def _fixed(s: dict, petra: pace.Petra) -> list[str]:
+    """What stays the same for the whole match, so the report opens with the same text in every
+    request and a server can reuse its cache of that prefix."""
+    return [
+        "## Fixed for this match",
         f"- {petra.label}: {petra.summary()}",
         # Its own line, because the deadline outranks the phase: a tip that trades the army for
         # an advance loses the match, and the model has to see the wave as a deadline.
         f"- Petra's attacks: {petra.attack_summary()}.",
+        "## Shortcuts (name one only when it fixes the situation)",
+        *(
+            f"- {key}: {SHORTCUTS[name]}"
+            for name, key in (s.get("hotkeys") or {}).items()
+            if name in SHORTCUTS
+        ),
+        f"- Town bell: {BELL}",
     ]
+
+
+def _pace(s: dict, petra: pace.Petra) -> list[str]:
+    """What Petra's own rules would have given it in our place at this match's difficulty: the
+    yardstick the advisor measures the player against."""
+    town = petra.town_pop
+    lines = []
     pop, cap = s.get("pop", 0), s.get("popCap") or 0
     if pop < town:
         line = f"- Our population is {pop} of a cap of {cap}: Petra reaches {town} before it ages"
@@ -105,6 +119,7 @@ def _pace(s: dict) -> list[str]:
 def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     s = history[-1]
     now = s["time"]
+    petra = pace.Petra.from_snapshot(s)
     past = next(h for h in history if now - h["time"] <= TREND_WINDOW)
     res, old = s.get("res", {}), past.get("res", {})
     trend = ", ".join(
@@ -115,12 +130,13 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
     if s.get("idleTrainers"):
         idle_line += f"; idle buildings: {_counts(s['idleTrainers'])}"
     lines = [
+        *_fixed(s, petra),
         f"# Game report at {mmss(now)}",
         f"- Civilization: {s.get('civ', '?')}, phase: {s.get('phase') or 'village'}",
         f"- Resources (change over last {mmss(now - past['time'])}): {trend}",
         *_income(history),
         f"- Population: {s.get('pop', 0)}/{s.get('popCap') or 0} (max {s.get('popMax', '?')})",
-        *_pace(s),
+        *_pace(s, petra),
         idle_line,
         f"- Units: {_counts(own.get('units', {}))}",
         f"- Buildings: {_counts(own.get('buildings', {}))}",
@@ -135,7 +151,7 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
         if not pace.phasing(s):
             if not nxt["ready"]:
                 needs.append(nxt.get("needs") or "requirements unmet")
-            if short := pace.Petra.from_snapshot(s).army_short(s):
+            if short := petra.army_short(s):
                 needs.append(f"{short} more soldiers to meet Petra's smallest wave")
         blocked = f"; not yet allowed: {' and '.join(needs)}" if needs else ""
         lines.append(f"- Next phase: {nxt['name']} (costs {cost}{blocked})")
@@ -146,18 +162,10 @@ def render(history: Sequence[dict], recent_alerts: Sequence[str] = ()) -> str:
         for t in s.get("threats", [])
     ] or ["- none visible"]
     lines.append("## Recent events")
-    lines += [f"- {mmss(e.get('time', 0))} {_event(e)}" for e in s.get("events", [])[-5:]] or [
-        "- none"
-    ]
+    events = [e for e in s.get("events", []) if now - e.get("time", now) <= EVENT_WINDOW]
+    lines += [f"- {mmss(e.get('time', now))} {_event(e)}" for e in events[-5:]] or ["- none"]
     lines.append("## Alerts already given")
     lines += [f"- {a}" for a in recent_alerts] or ["- none"]
-    lines.append("## Shortcuts (name one only when it fixes the situation)")
-    lines += [
-        f"- {key}: {SHORTCUTS[name]}"
-        for name, key in (s.get("hotkeys") or {}).items()
-        if name in SHORTCUTS
-    ]
-    lines.append(f"- Town bell: {BELL}")
     opts = options(s)
     once = one_off(s)  # heroes and wonders: "affordable" is no reason to name them
     lines.append("## Options (use only these names)")

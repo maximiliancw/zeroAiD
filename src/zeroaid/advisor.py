@@ -5,7 +5,7 @@ import logging
 import re
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from openai.types.chat import ChatCompletionMessageParam
@@ -17,8 +17,13 @@ from zeroaid.modes import MODES, Mode
 log = logging.getLogger(__name__)
 
 
-SYSTEM = """You are the royal advisor of a player in the real-time strategy game 0 A.D. \
-Speak to the player as "Your Highness". Be brief and concrete.
+PERSONA = (
+    "You are the royal advisor of a player in the real-time strategy game 0 A.D. Speak to the"
+    ' player as "Your Highness". Be brief and concrete.'
+)
+SYSTEM = (
+    PERSONA
+    + """
 
 Game basics: matches go through the village, town and city phases; each advance unlocks \
 buildings, units and technologies. Workers gather food, wood, stone and metal. Houses raise the \
@@ -43,16 +48,22 @@ so soldiers gathered at that building, not spread out, win the fight.
 - The recent conversation is what the player and you said a moment ago; trust it over the \
 report when the report lags behind. Advice you already gave there and that still stands is a \
 repeat: open by saying so and what the delay has cost, not with the same words again.
-- Give one recommendation and its reason in one sentence; when a tip or an answer is about \
-idle units, a raid, or units left standing after a fight, name the shortcut that fixes it in \
-that same sentence, taken from the Shortcuts list. Never invent a key."""
+- A tip, or an answer to what the player should do, gives one recommendation and its reason in \
+one sentence; when it is about idle units, a raid, or units left standing after a fight, name \
+the shortcut that fixes it in that same sentence, taken from the Shortcuts list. A factual \
+question gets the fact, with no recommendation the player did not ask for. Never invent a key."""
+)
+
+BRIEF_SYSTEM = (
+    PERSONA + " Use only the bonuses and technologies you are given. Speak in at most five short"
+    " sentences of plain spoken English, without lists or markdown."
+)
 
 BRIEF_REQUEST = (
     "The match has just begun. Brief the player on the civilization above: name the bonuses and "
     "technologies that change how this civ plays, in plain words, and say what each means for "
     "how to play. Use only the bonuses and technologies listed, and prefer a technology's "
-    "concrete effect over a bonus's prose. Pick the ones that matter, do not list them all, and "
-    "give this one brief instead of a recommendation."
+    "concrete effect over a bonus's prose. Pick the ones that matter, do not list them all."
 )
 PLAN_REQUEST = (
     " Judge our progress against the plan above, if any, then end your reply with one line"
@@ -65,8 +76,10 @@ PLAN_REQUEST = (
 )
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # The marker line with the markdown a model wraps it in (`PLAN: ...`, **PLAN:** ...).
-# `_` is a word character: `\b` would fail after a leading `__`, so look behind instead.
-PLAN_LINE = re.compile(r"[ \t*`#>_]*(?<![A-Za-z0-9])PLAN:(.*)$", re.MULTILINE)
+# `_` is a word character: `\b` would fail after a leading `__`, so look behind instead. It
+# starts a line or a sentence: a "PLAN:" inside a sentence is prose, not the marker.
+PLAN_LINE = re.compile(r"(?:^|(?<=[.!?]))[ \t*`#>_]*(?<![A-Za-z0-9])PLAN:(.*)$", re.MULTILINE)
+RECENT_CHARS = 600  # per remembered exchange, so one rambling answer cannot fill the prompt
 NONE_REPLY = re.compile(r"[\W_]*NONE[\W_]*", re.IGNORECASE)
 
 
@@ -113,7 +126,8 @@ class Advisor:
             self.client if tip_timeout is None else endpoint.client(tip_timeout)
         )
         self.log_path = log_path
-        self.recent: deque[str] = deque(maxlen=8)  # ponytail: last 8 lines, summarize if longer
+        # One entry per exchange or tip. ponytail: last 8 entries, summarize if longer
+        self.recent: deque[str] = deque(maxlen=8)
         self.plan: str | None = None  # "goal | by m:ss | steps", the tip reply's PLAN line
         self._match = 0  # bumped by reset(): a tip still in flight must not write the old plan
 
@@ -138,9 +152,14 @@ class Advisor:
             return ""
         return "Recent conversation:\n" + "\n".join(self.recent) + "\n\n"
 
+    def _remember(self, entry: str, match: int) -> None:
+        """Keep an entry for the next prompts, unless the match it belongs to is over."""
+        if match == self._match:
+            self.recent.append(entry[:RECENT_CHARS])
+
     def answer(self, question: str, digest: str, game_time: float) -> Iterator[str]:
         """Yield the answer sentence by sentence as it streams in."""
-        start = time.monotonic()
+        start, match = time.monotonic(), self._match
         stream = self.client.chat.completions.create(
             model=self.model,
             messages=self._messages(digest, f"The player asks: {question}"),
@@ -154,9 +173,7 @@ class Advisor:
             raw += chunk.choices[0].delta.content or ""
             # Hold while a think block is open, configured for reasoning or not: a leaked block
             # would otherwise be spoken, and the answer after it cut short.
-            if (" thinking" in raw and "</think>" not in raw) or (
-                self.reasoning and "</think>" not in raw
-            ):
+            if "</think>" not in raw and ("<think>" in raw or self.reasoning):
                 continue
             text = visible(raw)
             if not text.startswith(shown):
@@ -173,12 +190,14 @@ class Advisor:
         if rest := visible(raw)[len(shown) :].strip():
             spoken.append(rest)
             yield rest
-        self.recent.extend([f"[{mmss(game_time)}] Player: {question}", f"You: {' '.join(spoken)}"])
+        self._remember(f"[{mmss(game_time)}] Player: {question}\nYou: {' '.join(spoken)}", match)
         self._log("answer", game_time, start, question=question, text=" ".join(spoken))
 
-    def tip(self, digest: str, game_time: float) -> str | None:
+    def tip(
+        self, digest: str, game_time: float, wanted: Callable[[], bool] = lambda: True
+    ) -> str | None:
         start, match = time.monotonic(), self._match
-        text, usage = self._complete(digest, self.spec.tip_request + PLAN_REQUEST)
+        text, usage = self._complete(self._messages(digest, self.spec.tip_request + PLAN_REQUEST))
         # The PLAN line is parsed instead of response_format JSON: it works with thinking on
         # and with any OpenAI-style server. A reply without it keeps the previous plan.
         lines = PLAN_LINE.findall(text)
@@ -186,33 +205,42 @@ class Advisor:
         if match != self._match:  # the match ended while we thought: nothing of this is news
             self._log("tip", game_time, start, text=None, none=True, **usage)
             return None
+        if not wanted():  # the caller has moved on: neither spoken nor remembered nor logged
+            return None
         if lines and (plan := lines[-1].strip().strip("*`_ ")):
             self.plan = plan
         # ponytail: only a bare NONE (markdown is fine) is silence; "NONE, all well" is spoken.
         tip = None if not text or NONE_REPLY.fullmatch(text) else text
         if tip:
-            self.recent.append(f"[{mmss(game_time)}] You (tip): {tip}")
+            self._remember(f"[{mmss(game_time)}] You (tip): {tip}", match)
         self._log("tip", game_time, start, text=tip, none=tip is None, plan=self.plan, **usage)
         return tip
 
     def brief(self, civ: str, bonuses: list[dict], techs: list[dict], game_time: float) -> str:
         """Spoken opening brief on the civilization, from the game's own bonus texts and the
         civ's own technologies."""
-        start = time.monotonic()
+        start, match = time.monotonic(), self._match
         facts = "\n".join(
             [f"- Bonus {b.get('name')}: {b.get('description')}" for b in bonuses]
             + [f"- Technology {t.get('name')}: {t.get('tooltip')}" for t in techs]
         )
-        text, usage = self._complete(f"# Civilization: {civ}\n{facts}", BRIEF_REQUEST)
+        text, usage = self._complete(
+            [
+                {"role": "system", "content": BRIEF_SYSTEM},
+                {"role": "user", "content": f"# Civilization: {civ}\n{facts}\n\n{BRIEF_REQUEST}"},
+            ]
+        )
         if text:
-            self.recent.append(f"[{mmss(game_time)}] You (brief): {text}")
+            self._remember(f"[{mmss(game_time)}] You (brief): {text}", match)
         self._log("brief", game_time, start, text=text, **usage)
         return text
 
-    def _complete(self, digest: str, request: str) -> tuple[str, dict]:
+    def _complete(self, messages: list[ChatCompletionMessageParam]) -> tuple[str, dict]:
         """One non-streamed request with tip effort: (visible text, token counts)."""
         response = self.tip_client.chat.completions.create(
-            model=self.model, messages=self._messages(digest, request), extra_body=self.tip_extra
+            model=self.model,
+            messages=messages,
+            extra_body=self.tip_extra,
         )
         usage = getattr(response, "usage", None)
         tokens = {

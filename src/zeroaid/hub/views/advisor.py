@@ -83,7 +83,7 @@ def render(found: list[Match]) -> None:
     for m in found:
         if m.plans:
             with st.expander(f"{m.started:{_common.DATE_FMT}}  {m.civ}"):
-                st.markdown(_common.plan_lines(m))
+                _common.show_plans(m)
 
     st.header("Modes")
     modes = history.modes(records)

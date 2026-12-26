@@ -24,6 +24,11 @@ LOSS_MIN = 10  # units; a smaller fall is attrition, not a raid
 SAMPLE_KEYS = frozenset({"time", "pop", "popCap", "workers", "phase"})
 
 
+def _grid_after(t: float) -> float:
+    """The first grid point after t."""
+    return (t // SAMPLE_EVERY + 1) * SAMPLE_EVERY
+
+
 def pop_at(samples: Sequence[dict], t: float) -> int | None:
     """Population at game time t: the sample on that grid point, None when the match missed it."""
     s = min(samples, key=lambda s: abs(s["time"] - t))
@@ -92,8 +97,11 @@ def render(
             f" {mmss(samples[0]['time'])}."
         )
     elif reached:
+        # Samples are 30 s apart: the crossing happened somewhere since the one before.
+        before = samples[samples.index(reached) - 1]
         lines.append(
-            f"- The population reached Petra's {town}-unit mark at {mmss(reached['time'])}."
+            f"- The population reached Petra's {town}-unit mark between"
+            f" {mmss(before['time'])} and {mmss(reached['time'])}."
         )
     else:
         lines.append(
@@ -138,29 +146,38 @@ class Review:
         self.game = game  # where the replays live; None skips the command analysis
         self.match = None
         self._next = 0.0
+        self._last: dict | None = None  # the last sample of the running match
 
     def add(self, snap: dict) -> None:
         match = int(snap["match"])  # it names files: only a number may
         if match != self.match:
             self.finish()  # the previous match ended
-            self._recover()  # and a match whose advisor was killed before its review
+            self._recover(match)  # and a match whose advisor was killed before its review
             self.match = match
             # A restart mid-match keeps the 30 s grid: no sample repeats or goes backwards.
-            self._next = (self._last_time() or -SAMPLE_EVERY) + SAMPLE_EVERY
+            self._last = next(reversed(read_samples(self._path("jsonl"))), None)
+            self._next = _grid_after(self._last["time"]) if self._last else 0.0
+        phase = snap.get("phase") or "village"
+        last = self._last
         if snap["time"] >= self._next:
-            self._next = snap["time"] + SAMPLE_EVERY
-            self._append(
-                {
-                    "time": snap["time"],
-                    "pop": snap.get("pop", 0),
-                    "popCap": snap.get("popCap"),
-                    "workers": pace.workers(snap),
-                    "phase": snap.get("phase") or "village",
-                    "civ": snap.get("civ", "?"),
-                    "popMax": pace.pop_max(snap),
-                    "enemies": snap.get("enemies"),  # the bots: Petra's pace depends on them
-                }
-            )
+            # The fixed grid: a late snapshot does not push every later sample back.
+            self._next = _grid_after(snap["time"])
+        elif last and (phase == last["phase"] or snap["time"] <= last["time"]):
+            # Only a phase change is sampled off the grid, so the review dates it to the snapshot,
+            # not to the grid point after it. Never behind the last sample: a loaded save went
+            # back in time.
+            return
+        self._last = {
+            "time": snap["time"],
+            "pop": snap.get("pop", 0),
+            "popCap": snap.get("popCap"),
+            "workers": pace.workers(snap),
+            "phase": phase,
+            "civ": snap.get("civ", "?"),
+            "popMax": pace.pop_max(snap),
+            "enemies": snap.get("enemies"),  # the bots: Petra's pace depends on them
+        }
+        self._append(self._last)
 
     def _path(self, suffix: str) -> Path:
         return self.folder / f"{self.match}.{suffix}"
@@ -169,10 +186,6 @@ class Review:
         """The previous matches' samples, newest first, for the opening checkpoints."""
         paths = commands.previous(self.folder, "jsonl", self.match)
         return [rows for path in paths if (rows := read_samples(path))]
-
-    def _last_time(self) -> float | None:
-        samples = read_samples(self._path("jsonl"))
-        return samples[-1]["time"] if samples else None
 
     def _append(self, sample: dict) -> None:
         try:
@@ -185,12 +198,16 @@ class Review:
         except OSError as e:  # a full disk must not end the match loop
             log.warning("could not sample the match: %s", e)
 
-    def _recover(self) -> None:
-        """Render a match whose advisor was killed before it could write its review."""
+    def _recover(self, running: int) -> None:
+        """Render a match whose advisor was killed before it could write its review, or after a
+        provisional one (a pause writes it): any whose samples are newer than the review.
+        The match that is running now is not an orphan: its own finish will write it."""
         if not self.folder.is_dir():
             return
         for path in sorted(self.folder.glob("*.jsonl")):
-            if path.stem.isdigit() and not path.with_suffix(".md").exists():
+            md = path.with_suffix(".md")
+            stale = not md.exists() or path.stat().st_mtime_ns > md.stat().st_mtime_ns
+            if path.stem.isdigit() and int(path.stem) != running and stale:
                 self.match = int(path.stem)
                 self.finish()
         self.match = None

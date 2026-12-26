@@ -180,6 +180,10 @@
   ]
  },
  {
+  "name": "civilians and traders are no threat",
+  "groups": []
+ },
+ {
   "name": "fogged units are dropped",
   "groups": []
  },

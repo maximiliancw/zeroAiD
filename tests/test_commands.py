@@ -166,3 +166,23 @@ def test_the_trend_does_not_count_the_match_being_reviewed(tmp_path):
         (folder / f"{match}.commands.json").write_text(json.dumps(asdict(stats)))
     assert [s.commands for s in commands.history(folder, 3)] == [100, 100]
     assert len(commands.history(folder, 3)) == 2, "the match under review is not its own history"
+
+
+def test_the_other_ways_back_to_work_end_a_gather_gap():
+    names = ("walk", "back-to-work", "attack", "returnresource", "gather-near-position")
+    cmds = [commands.Command(i * 25, n, frozenset({1}), False, 1) for i, n in enumerate(names)]
+    stats = commands.analyse(cmds, 25.0)  # 5 s apart: walk 0, work 5, attack 10, work 15, work 20
+    assert stats.rearm == 5.0
+    assert stats.longest_gather_gap == 10.0  # work at 5, 15 and 20 s
+
+
+def test_a_malformed_replay_is_skipped_without_raising(tmp_path):
+    good = write_replay(tmp_path, "2026-12-10_0001", timestamp=1000)
+    text = (good / "commands.txt").read_text(encoding="utf-8").splitlines()
+    junk = ["cmd 1 [1, 2]", 'cmd 1 {"type": "walk", "entities": 5}', "cmd x {}", "turn y 200"]
+    (good / "commands.txt").write_text("\n".join([text[0], *junk, *text[1:]]), encoding="utf-8")
+    stats = commands.stats_for(tmp_path, tmp_path / "reviews", 1_000_000)
+    assert stats is not None and stats.commands > 0
+    for header in ("start []", 'start {"settings": [], "timestamp": 1000}'):
+        (good / "commands.txt").write_text(header + "\nturn 1 200\n", encoding="utf-8")
+        assert commands.stats_for(tmp_path, tmp_path / "reviews", 1_000_000) is None

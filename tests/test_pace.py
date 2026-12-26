@@ -71,7 +71,9 @@ def test_the_population_cap_and_the_behavior_scale_the_pace():
     assert Petra(pop_max=200).barracks_pop == 20  # floor(25 * sqrt(200/300))
     aggressive = Petra(behavior="aggressive")  # config.js:273-276
     assert (aggressive.barracks_pop, aggressive.town_pop) == (12, 50)
-    assert aggressive.rush == (17, 34) and aggressive.expansion_units == 67
+    assert (
+        aggressive.rush == (17, 34) and aggressive.expansion_units == 66
+    )  # floor(66.35): the test is a strict >
     defensive = Petra(behavior="defensive")
     assert defensive.rush is None and "never rushes" in defensive.attack_summary()
     assert Petra(behavior="balanced").rush == (19, 32)
@@ -98,12 +100,16 @@ def test_the_snapshot_names_the_bot():
 def test_the_shadow_lists_what_petra_would_have_built_in_our_place():
     p = Petra()
     assert p.shadow(snap(0)) == []
-    early = p.shadow(snap(400, pop=30))
+    assert p.shadow(snap(400, pop=30)) == ["a barracks (it builds one past 25 pop)"]
+    # headquarters.js:57,:1623: fortStartTime 180 + the lapse, 360 scaled by personality (:243).
+    assert (p.tower_after, Petra(behavior="defensive").tower_after) == (540, 514)
+    assert Petra(behavior="aggressive").tower_after == 566
+    early = p.shadow(snap(540, pop=30))
     assert early == [
         "a barracks (it builds one past 25 pop)",
-        "a sentry tower (its first after six minutes)",
+        "a sentry tower (its first at about 9 minutes)",
     ]
-    assert p.shadow(snap(400, pop=30, foundations={"Barracks": 1, "Tower": 1})) == []
+    assert p.shadow(snap(540, pop=30, foundations={"Barracks": 1, "Tower": 1})) == []
     own = {"units": {"Civilian": 6, "Infantry": 4}, "buildings": {"CivCentre": 1, "Range": 1}}
     assert p.shadow(snap(10, pop=60, own=own)) == ["a second barracks (past 55 pop)"]
     own["buildings"] |= {"Barracks": 1}
@@ -113,12 +119,12 @@ def test_the_shadow_lists_what_petra_would_have_built_in_our_place():
     assert p.shadow(town) == ["a forge (at 65 pop, once a market stands)"]
     own["buildings"] |= {"Forge": 1}
     aged = snap(10, pop=150, own=own)
-    assert p.shadow(aged) == ["the town phase under research (at 150 units)"]
+    assert p.shadow(aged) == [f"the town phase under research (at 150 units, {pace.WOOD_POOR})"]
     assert p.shadow(snap(10, pop=150, own=own, researching=["phase_town_athen"])) == []
     assert Petra(pace.SANDBOX).shadow(snap(400, pop=30)) == [
         "a barracks (it builds one past 12 pop)"
     ]
-    assert "sentry" not in str(Petra(behavior="aggressive").shadow(snap(400, pop=10)))
+    assert "sentry" not in str(Petra(behavior="aggressive").shadow(snap(600, pop=10)))
 
 
 def test_the_shadow_teaches_the_worker_mix_and_the_late_game():

@@ -35,8 +35,14 @@ RUSH_INFANTRY = {
     "aggressive": (16, 24),
 }
 RUSH_CAVALRY = 4
-# Game seconds before the first sentry tower (config.js:19, headquarters.js:1621).
-TOWER_AFTER = 360.0
+# Game seconds before the first sentry tower: fortStartTime (headquarters.js:57) plus the lapse
+# (config.js:19, scaled by personality at :243, tested at headquarters.js:1623).
+TOWER_START = 180
+TOWER_LAPSE = 360
+# startingStrategy.js:488-491: below 6000 wood on the map Petra cuts popPhase2 by a quarter. The
+# snapshot carries no map wood, so the digest names the rule instead of guessing the map.
+# ponytail: the base figure is the wood-rich one; read the map's wood into the snapshot to be exact.
+WOOD_POOR = "about a quarter fewer on a wood-poor map"
 SUPPORT_ALPHA = 0.85  # headquarters.js:471: how fast the women quota fills at the start
 # Units that gather or build. Champion cavalry falls under Cavalry in the mod's class list, so this
 # counts a few fighters as workers; Petra's own count is of its units' roles, which we cannot see.
@@ -208,7 +214,15 @@ class Petra:
     def expansion_units(self) -> int:
         """Units past which Petra founds its second civic centre (headquarters.js:1545-1547),
         for the middle of its aggression band."""
-        return math.ceil(65 + 10 * (1 - sum(self.aggression) / 2))
+        # Petra tests numUnits > threshold on a real number: for whole units that is > floor().
+        return math.floor(65 + 10 * (1 - sum(self.aggression) / 2))
+
+    @property
+    def tower_after(self) -> int:
+        """Game seconds at which Petra queues its first sentry tower. The defensive value is
+        drawn as 1 minus the aggressive band, so its mean is 1 minus the mean aggression."""
+        defensive = 1 - sum(self.aggression) / 2
+        return TOWER_START + math.floor(TOWER_LAPSE * (1.1 - 0.2 * defensive) + 0.5)  # JS round
 
     def _army(self, sizes: tuple[int, ...], variation: float) -> int:
         """An attack of those category sizes at that random factor: each category is shrunk on
@@ -245,7 +259,8 @@ class Petra:
         return (
             f"gathers and trades at {rate:.2f}x"
             + (f" and builds at {1 / time:.2f}x speed" if time != 1 else "")
-            + f"; researches the town phase at {self.town_pop} units and {city_clause}; aims at"
+            + f"; researches the town phase at {self.town_pop} units ({WOOD_POOR}) and"
+            f" {city_clause}; aims at"
             f" {self.target_workers} workers, {self.support_ratio:.0%} of them women and the rest"
             f" citizen soldiers who gather; first barracks past {self.barracks_pop} pop, a second"
             f" past {self.barracks2_pop}, a forge at {self.forge_pop}"
@@ -281,7 +296,7 @@ class Petra:
         elif pop > self.barracks2_pop and military < 2:
             gaps.append(f"a second barracks (past {self.barracks2_pop} pop)")
         if phase == "village" and pop >= self.town_pop and not aging:
-            gaps.append(f"the town phase under research (at {self.town_pop} units)")
+            gaps.append(f"the town phase under research (at {self.town_pop} units, {WOOD_POOR})")
         if phase != "village" and not have["Market"]:
             gaps.append("a market (its first building of the town phase)")
         if have["Market"] and pop >= self.forge_pop and not have["Forge"]:
@@ -298,9 +313,9 @@ class Petra:
         expand = self.attacks and phase != "village" and have["CivCentre"] < 2
         if expand and sum(units.values()) > self.expansion_units:
             gaps.append(f"a second civic centre (past {self.expansion_units} units)")
-        towers = phase == "village" and self.sentry_towers and now >= TOWER_AFTER
-        if towers and not have["Tower"]:
-            gaps.append("a sentry tower (its first after six minutes)")
+        tower_after = self.tower_after
+        if phase == "village" and self.sentry_towers and now >= tower_after and not have["Tower"]:
+            gaps.append(f"a sentry tower (its first at about {round(tower_after / 60)} minutes)")
         # headquarters.js:1604: fortresses stay below floor(pop / 25), so the first needs 25 pop.
         if phase == "city" and pop >= 25 and not have["Fortress"]:
             gaps.append("a fortress (its first in the city phase)")

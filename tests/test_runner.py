@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import Future
 
 from httpx2 import Request
 from openai import APITimeoutError
@@ -11,11 +12,30 @@ from zeroaid.voice import SpeechQueue
 UNAVAILABLE_CHAT = UNAVAILABLE.replace(". ", ".\n")  # chat shows one sentence per line
 
 
-class Immediate:
+class Held:
+    """Collect submitted work, to run it when the test says so: a slow worker."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args):
+        future = Future()
+        self.jobs.append((fn, args, future))
+        return future
+
+    def run(self):
+        while self.jobs:
+            fn, args, future = self.jobs.pop(0)
+            future.set_result(fn(*args))
+
+
+class Immediate(Held):
     """Run submitted work at once, so tests see its effects synchronously."""
 
     def submit(self, fn, *args):
-        fn(*args)
+        future = super().submit(fn, *args)
+        self.run()
+        return future
 
 
 class FakeAdvisor:
@@ -27,12 +47,12 @@ class FakeAdvisor:
         self.recent.clear()
         self.plan = None
 
-    def tip(self, report, game_time):
+    def tip(self, report, game_time, wanted=lambda: True):
         if self.fail:
             raise RuntimeError("down")
         self.tips += 1
         self.reports.append(report)
-        return "Build a barracks."
+        return "Build a barracks." if wanted() else None  # as Advisor: unwanted, so unsaid
 
     def brief(self, civ, bonuses, techs, game_time):
         self.briefs = getattr(self, "briefs", []) + [civ]
@@ -58,9 +78,9 @@ class FlakyAdvisor(FakeAdvisor):
         if self.calls == 1:
             raise APITimeoutError(request=Request("POST", "http://llm"))
 
-    def tip(self, report, game_time):
+    def tip(self, report, game_time, wanted=lambda: True):
         self._time_out_once()
-        return super().tip(report, game_time)
+        return super().tip(report, game_time, wanted)
 
     def answer(self, question, report, game_time):
         self._time_out_once()
@@ -210,7 +230,7 @@ def test_tip_prompt_sees_more_than_the_last_few_alerts(tmp_path):
     advisor = FakeAdvisor()
     r = runner(tmp_path, advisor)
     feed(r, snap(0))  # a new match clears the memory
-    r.recent.extend(f"alert number {i}" for i in range(12))
+    r.recent.extend((float(i), f"alert number {i}") for i in range(12))
     assert len(r.recent) == 12
     feed(r, snap(180))
     assert "alert number 0" in advisor.reports[0]
@@ -442,3 +462,68 @@ def test_a_snapshot_without_hotkeys_names_no_key(tmp_path):
     feed(r, snap(200, idle={"workers": 12, "military": 0}))
     assert "Town bell" in adv.reports[-1]
     assert "- Y:" not in adv.reports[-1]
+
+
+def test_the_tip_prompt_ages_alerts_out_and_gives_their_time(tmp_path):
+    advisor = FakeAdvisor()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(0))
+    feed(r, snap(10, pop=19, popCap=20))
+    alert = r.recent[0][1]
+    feed(r, snap(200, pop=15))
+    assert f"- [0:10] {alert}" in advisor.reports[-1]
+    feed(r, snap(560, phase="town"))  # more than ALERT_MEMORY later
+    assert alert not in advisor.reports[-1]
+
+
+def test_one_tip_at_a_time_and_a_late_one_is_dropped(tmp_path):
+    advisor = FakeAdvisor()
+    r = runner(tmp_path, advisor)
+    r.pool = Held()
+    feed(r, snap(0))
+    feed(r, snap(180))
+    feed(r, snap(360, phase="town"))  # due, but the first tip has not come back
+    assert len(r.pool.jobs) == 1
+    feed(r, snap(400, phase="town"))
+    r.pool.run()  # it comes back 220 game seconds late
+    assert advisor.tips == 1 and not (r.bridge.folder / "advice.json").exists()
+    feed(r, snap(580, phase="castle"))  # the slot is free again
+    assert len(r.pool.jobs) == 1
+
+
+def test_work_from_the_previous_match_is_not_posted_into_the_next(tmp_path):
+    bonuses = [{"name": "Silver Owls", "description": "x"}]
+    r = runner(tmp_path, FakeAdvisor())
+    r.pool = Held()
+    feed(r, snap(2, civBonuses=bonuses))
+    feed(r, snap(5, match=2))
+    r.pool.run()  # the brief of match 1 arrives in match 2
+    assert not (r.bridge.folder / "advice.json").exists()
+
+
+def test_an_answer_is_cut_off_when_a_new_match_begins_while_it_streams(tmp_path):
+    class Switching(FakeAdvisor):
+        def answer(self, question, report, game_time):
+            yield "Build houses."
+            r.match = 3  # the main thread starts a new match while the answer streams
+            yield "You are capped."
+
+    r = runner(tmp_path / "ask", Switching())
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert chat(r) == [("answer", "Build houses.")]
+
+
+def test_a_failing_poll_or_review_does_not_end_the_loop(tmp_path, monkeypatch):
+    r = runner(tmp_path, FakeAdvisor())
+    polls = []
+
+    def poll():
+        polls.append(1)
+        raise ValueError("bad snapshot")
+
+    monkeypatch.setattr(r.bridge, "poll", poll)
+    r.loop(idle_exit=0.3)  # returns by itself: the failure did not kill it
+    assert len(polls) >= 2
+    monkeypatch.setattr(r.review, "finish", lambda: 1 / 0)
+    r.finish_review()

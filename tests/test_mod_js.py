@@ -1,6 +1,7 @@
 """The mod's JavaScript, run under node against small stubs of the game's GUI API."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,7 +16,10 @@ HOTKEYS_HARNESS = Path(__file__).parent / "fixtures/mod_hotkeys.mjs"
 CHAT_HARNESS = Path(__file__).parent / "fixtures/mod_chat.mjs"
 GOLDEN = Path(__file__).parent / "fixtures/mod_threats.json"
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+# Skipped without node on a dev machine; with CI set (GitHub Actions does), a missing node fails.
+pytestmark = pytest.mark.skipif(
+    shutil.which("node") is None and not os.environ.get("CI"), reason="needs node"
+)
 
 
 def run(harness: Path, *args: str) -> dict:
@@ -43,6 +47,7 @@ def test_options_cache_survives_an_unchanged_world_and_breaks_on_new_research():
     world must not recompute, a new tech must."""
     got = run(OPTIONS_HARNESS)
     assert got["first"]["build"] == ["unit_infantry"]
+    assert got["first"]["idleTrainers"] == {"CivCentre": 1}, "an idle house is not an idle building"
     # The enemy bots and their setup, allies left out: Petra's pace depends on the difficulty.
     assert got["first"]["enemies"] == [
         {"player": 2, "ai": "petra", "difficulty": 4, "behavior": "aggressive"}

@@ -69,7 +69,9 @@ TEMPLATES: dict[str, list[str]] = {
     ],
 }
 
-EVENT_FRESH = 10.0  # game seconds an event counts as news (snapshots arrive every 2 s)
+# Game seconds an event counts as news, at least: snapshots come every 2 real seconds, so at fast
+# game speeds the gap between two of them is wider and sets the window instead.
+EVENT_FRESH = 10.0
 RESOURCES = ("food", "wood", "stone", "metal")  # the game's vegetarianFood is part of food
 IDLE_WORSEN_STEP = 5  # workers, or half the last count when that is more: a smaller change waits
 INCOME_RECENT = 60.0  # game seconds
@@ -195,7 +197,8 @@ class Alerts:
         events = [e for e in snap.get("events", []) if e.get("seq", 0) > self._event_seq]
         self._event_seq = max([self._event_seq, *(e["seq"] for e in events)])
         # Older events are history (e.g. after a program restart), not news.
-        recent = [e for e in events if now - e.get("time", now) <= EVENT_FRESH]
+        window = max(EVENT_FRESH, now - history[-2]["time"]) if len(history) > 1 else EVENT_FRESH
+        recent = [e for e in events if now - e.get("time", now) <= window]
         hits = Counter(e.get("target", "Unit") for e in recent if e.get("type") == "attack")
         # One siege hits walls, fields and soldiers alike: one alert per cooldown, not per class.
         if hits:

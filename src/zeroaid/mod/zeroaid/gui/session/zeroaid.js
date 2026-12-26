@@ -39,6 +39,9 @@ var g_ZeroAiDClasses = [
 	"Civilian", "Trader", "Worker", "Animal", "Structure", "Unit"
 ];
 
+// Houses, markets, docks and temples train too, and sit idle by design: only these are worth a nag.
+var g_ZeroAiDTrainers = ["CivCentre", "Barracks", "Stable", "Range"];
+
 function zeroAiDClass(classes)
 {
 	return g_ZeroAiDClasses.find(c => classes.indexOf(c) != -1) || "Other";
@@ -339,6 +342,10 @@ function zeroAiDThreats(me, structures)
 		const s = GetEntityState(ent);
 		if (!s || !me.isEnemy[s.player] || !s.identity || s.identity.classes.indexOf("Unit") == -1)
 			continue;
+		// The game's own "warrior" test (its idle-warrior hotkey): women, traders and fishing
+		// boats walking past a house are no army.
+		if (!g_MilitaryTypes.some(c => s.identity.classes.indexOf(c) != -1))
+			continue;
 		if (s.visibility != "visible" || !s.position)
 		{
 			if (s.visibility in g_ZeroAiD.dropped)
@@ -390,7 +397,7 @@ function zeroAiDSnapshot()
 			if (s.position)
 				structures.push(s);
 			// A trainer with an empty queue: an idle civic centre is a slow economy's first cause.
-			if (s.trainer && s.production && !s.production.queue.length)
+			if (g_ZeroAiDTrainers.indexOf(cls) != -1 && s.trainer && s.production && !s.production.queue.length)
 				idleTrainers[cls] = (idleTrainers[cls] || 0) + 1;
 		}
 		else if (s.identity.classes.indexOf("Unit") != -1)

@@ -1,0 +1,42 @@
+[project]
+site_name = "zeroAiD"
+site_description = "An LLM advisor for single-player 0 A.D. matches"
+site_url = "https://maximiliancw.github.io/zeroAiD/"
+repo_url = "https://github.com/maximiliancw/zeroAiD"
+docs_dir = "docs"
+nav = [
+  { "Home" = "index.md" },
+  { "Install" = "install.md" },
+  { "Configuration" = "configuration.md" },
+  { "Playing with the advisor" = "usage.md" },
+  { "Analytics hub" = "hub.md" },
+  { "Troubleshooting" = "troubleshooting.md" },
+  { "Privacy and fair play" = "privacy.md" },
+  { "Contributing" = [
+    "contributing/index.md",
+    "contributing/architecture.md",
+    "contributing/mod.md",
+    "contributing/testing.md",
+  ] },
+]
+
+[project.theme]
+features = [
+  "navigation.sections",
+  "navigation.top",
+  "navigation.footer",
+  "search.highlight",
+  "content.code.copy",
+  "content.tabs.link",
+]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+toc = { permalink = true }
+pymdownx.details = {}
+pymdownx.snippets = {}
+pymdownx.tabbed = { alternate_style = true }
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

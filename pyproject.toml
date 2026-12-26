@@ -4,14 +4,35 @@ version = "0.1.0"
 description = "LLM advisor for 0 A.D.: rule-based alerts, voice questions and strategy tips"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Maximilian Wolf" }]
 requires-python = ">=3.12"
+keywords = ["0ad", "0 A.D.", "game", "advisor", "llm", "voice", "rts"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Games/Entertainment :: Real Time Strategy",
+]
 dependencies = [
     "httpx2>=2.16",
     "openai>=3.51.0",
     "pydantic>=2.14.3",
     "sounddevice>=0.5.6",
 ]
+
+[project.urls]
+Homepage = "https://maximiliancw.github.io/zeroAiD/"
+Documentation = "https://maximiliancw.github.io/zeroAiD/"
+Repository = "https://github.com/maximiliancw/zeroAiD"
+Issues = "https://github.com/maximiliancw/zeroAiD/issues"
 
 [project.scripts]
 zeroaid = "zeroaid.cli:main"
@@ -41,6 +62,9 @@ dev = [
     "ruff>=0.17.5",
     "streamlit>=1.69.0",
     "ty>=0.0.104",
+]
+docs = [
+    "zensical>=0.1.8",
 ]
 
 [tool.ty.src]

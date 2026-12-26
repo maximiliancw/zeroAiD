@@ -1,4 +1,15 @@
 .DS_Store
 dist/
+build/
+*.egg-info/
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+site/
+# local tooling and agent state
+.tickets/
+.agents/
+.claude/
+.superpowers/

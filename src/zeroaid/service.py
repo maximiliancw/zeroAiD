@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import IO
 
-from zeroaid.config import config_path, config_root
+from zeroaid.config import config_path, config_root, where
 
 LABEL = "io.github.maximiliancw.zeroaid"
 HUB_LABEL = f"{LABEL}.hub"
@@ -126,7 +126,7 @@ def log_file(
     platform: str | None = None, home: Path | None = None, name: str = "zeroaid"
 ) -> Path | None:
     """The service log on macOS; Linux uses journald, Windows the minimised console window."""
-    platform, home = platform or sys.platform, home or Path.home()
+    platform, _, home = where(platform, None, home)
     return home / f"Library/Logs/{name}.log" if platform == "darwin" else None
 
 
@@ -153,8 +153,7 @@ def service_files(
     macOS and Linux start `zeroaid run --exit-when-idle` when `watch` (state.json) is written,
     i.e. when a match begins. Windows has no such trigger, so it starts at login and idles.
     """
-    platform, home = platform or sys.platform, home or Path.home()
-    env = os.environ if env is None else env
+    platform, env, home = where(platform, env, home)
     if platform == "darwin":
         launcher, script = _launcher(exe, home)
         log = str(log_file(platform, home))
@@ -192,8 +191,7 @@ def hub_service_files(
     home: Path | None = None,
 ) -> list[tuple[Path, str]]:
     """The hub's service files; the first is the main file. It starts at login and stays up."""
-    platform, home = platform or sys.platform, home or Path.home()
-    env = os.environ if env is None else env
+    platform, env, home = where(platform, env, home)
     args = ["hub", "--headless", "--port", str(port)]
     if platform == "darwin":
         launcher, script = _launcher(exe, home)

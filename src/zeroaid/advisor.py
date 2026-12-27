@@ -122,9 +122,7 @@ class Advisor:
         self.client = client or endpoint.client(timeout)
         # A tip arrives in one piece after the model has finished thinking, so it needs more
         # time than a streamed answer, whose first sentence comes within seconds.
-        self.tip_client = client or (
-            self.client if tip_timeout is None else endpoint.client(tip_timeout)
-        )
+        self.tip_timeout = tip_timeout  # None: the client's own timeout
         self.log_path = log_path
         # One entry per exchange or tip. ponytail: last 8 entries, summarize if longer
         self.recent: deque[str] = deque(maxlen=8)
@@ -237,10 +235,11 @@ class Advisor:
 
     def _complete(self, messages: list[ChatCompletionMessageParam]) -> tuple[str, dict]:
         """One non-streamed request with tip effort: (visible text, token counts)."""
-        response = self.tip_client.chat.completions.create(
+        response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
             extra_body=self.tip_extra,
+            timeout=self.tip_timeout,
         )
         usage = getattr(response, "usage", None)
         tokens = {

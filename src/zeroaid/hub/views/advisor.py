@@ -52,7 +52,7 @@ def render(found: list[Match]) -> None:
     if not _common.has(found):
         return
     st.title("Advisor")
-    records = _common.records()  # the whole log, which holds more than the matches' advice
+    records = _common.loaded()[1]  # the whole log, which holds more than the matches' advice
     df = pd.DataFrame(records)
     if df.empty:
         st.info("The advisor has not logged anything yet.")

@@ -143,7 +143,7 @@ def selected_script(chosen: int) -> None:
     from zeroaid.hub.views import _common, match
 
     st.session_state["match"] = chosen
-    match.render(_common.matches())
+    match.render(_common.loaded()[0])
 
 
 def test_advisor_lists_the_questions_and_searches_them(reviews):
@@ -176,13 +176,13 @@ def test_the_advisor_owns_up_to_records_it_cannot_place(reviews):
 
 
 def test_the_matches_table_counts_stacked_in_percent_and_matches_from_the_oldest(reviews):
-    df = _common.frame(_common.matches())
+    df = _common.frame(_common.loaded()[0])
     assert df["number"].tolist() == [4, 3, 2, 1]
     assert df["stacked"].iloc[-1] == 20.0  # the oldest: 40 queued of 200 commands
     assert df["longest_gather_gap"].iloc[-1] == 1.5  # 90 s, in minutes
 
 
 def test_a_column_without_a_value_is_blank_not_none(reviews):
-    df = _common.frame(_common.matches())  # no fixture match ever reaches the city phase
+    df = _common.frame(_common.loaded()[0])  # no fixture match ever reaches the city phase
     assert df["city_at"].dtype == "Float64" and df["city_at"].isna().all()
     assert "None" not in df[["city_at"]].to_string()

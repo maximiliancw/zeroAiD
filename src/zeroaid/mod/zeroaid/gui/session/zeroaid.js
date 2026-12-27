@@ -279,55 +279,26 @@ function zeroAiDHotkeys()
 	return out;
 }
 
-// Structures bucketed by a threatRadius-sized grid, so a threat scan costs O(enemies + buildings)
-// instead of O(enemies × buildings). A cell is as wide as the threat radius, so anything within
-// reach of a unit sits in its own cell or one of the eight around it. Cells hold indexes, so a
-// tie between two structures still resolves to the one that comes first in `structures`.
-function zeroAiDGrid(structures)
+// The nearest structure within the threat radius, or null. Squared distances, the lowest index
+// wins a tie; one hypot for the winner. A few hundred units against ~100 buildings every 2 s is
+// well under a millisecond: the acceptance check's buildMs says when a grid would pay.
+function zeroAiDNearest(structures, position)
 {
-	const cells = new Map();
+	let near = -1;
+	let best = Infinity;
 	for (let i = 0; i < structures.length; ++i)
 	{
 		const b = structures[i];
-		if (!b.position)
-			continue;
-		const cx = Math.floor(b.position.x / g_ZeroAiD.threatRadius);
-		const cz = Math.floor(b.position.z / g_ZeroAiD.threatRadius);
-		let row = cells.get(cx);
-		if (!row)
-			cells.set(cx, row = new Map());
-		const cell = row.get(cz);
-		if (cell)
-			cell.push(i);
-		else
-			row.set(cz, [i]);
+		const d = (position.x - b.position.x) ** 2 + (position.z - b.position.z) ** 2;
+		if (d < best)
+		{
+			near = i;
+			best = d;
+		}
 	}
-	return cells;
-}
-
-// The nearest structure within the threat radius, or null.
-function zeroAiDNearest(structures, cells, position)
-{
-	const cx = Math.floor(position.x / g_ZeroAiD.threatRadius);
-	const cz = Math.floor(position.z / g_ZeroAiD.threatRadius);
-	let near = -1;
-	let best = Infinity; // squared: only the minimum matters, so no square root per candidate
-	for (let dx = -1; dx <= 1; ++dx)
-		for (let dz = -1; dz <= 1; ++dz)
-			for (const i of cells.get(cx + dx)?.get(cz + dz) || [])
-			{
-				const b = structures[i];
-				const d = (position.x - b.position.x) ** 2 + (position.z - b.position.z) ** 2;
-				if (d < best || (d === best && i < near)) // the lowest index wins a tie
-				{
-					near = i;
-					best = d;
-				}
-			}
 	if (near < 0)
 		return null;
 	const b = structures[near];
-	// One hypot for the winner, so the reported distance and the radius test stay as they were.
 	const dist = Math.hypot(position.x - b.position.x, position.z - b.position.z);
 	return dist <= g_ZeroAiD.threatRadius ? { "near": b, "dist": dist } : null;
 }
@@ -335,7 +306,6 @@ function zeroAiDNearest(structures, cells, position)
 function zeroAiDThreats(me, structures)
 {
 	const groups = {};
-	const cells = zeroAiDGrid(structures);
 	g_ZeroAiD.dropped = { "fogged": 0, "hidden": 0 };
 	for (const ent of Engine.GuiInterfaceCall("GetNonGaiaEntities"))
 	{
@@ -352,7 +322,7 @@ function zeroAiDThreats(me, structures)
 				++g_ZeroAiD.dropped[s.visibility];
 			continue;
 		}
-		const found = zeroAiDNearest(structures, cells, s.position);
+		const found = zeroAiDNearest(structures, s.position);
 		if (!found)
 			continue;
 		// One group per enemy: an army is one army, however many of our buildings it passes.

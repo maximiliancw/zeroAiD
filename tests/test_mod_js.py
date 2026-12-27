@@ -30,8 +30,8 @@ def run(harness: Path, *args: str) -> dict:
 
 def test_threat_scan_matches_the_golden_groups():
     """mod_threats.json holds the expected groups: one per enemy owner, named after the building
-    nearest to any of its units, same distances, same tie-break as the linear scan the grid
-    replaced. A scan that names a different building or splits an army is a regression."""
+    nearest to any of its units, same distances, same tie-break.
+    A scan that names a different building or splits an army is a regression."""
     assert run(HARNESS)["cases"] == json.loads(GOLDEN.read_text())
 
 

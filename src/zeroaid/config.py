@@ -150,9 +150,6 @@ class Config(BaseModel):
     def game(self) -> Path:
         return self.game_dir or game_dir()
 
-    def exchange_dir(self) -> Path:
-        return exchange_dir(self.game())
-
     @property
     def tip_seconds(self) -> float:
         """Game seconds between proactive tips: the mode's pace unless the config overrides it."""
@@ -165,15 +162,18 @@ class Config(BaseModel):
         return game_config_file()
 
 
+def where(
+    platform: str | None, env: Mapping[str, str] | None, home: Path | None
+) -> tuple[str, Mapping[str, str], Path]:
+    """The path functions' optional (platform, env, home) filled in from this machine."""
+    return platform or sys.platform, os.environ if env is None else env, home or Path.home()
+
+
 def game_dir(
     platform: str | None = None, env: Mapping[str, str] | None = None, home: Path | None = None
 ) -> Path:
     """The 0 A.D. user data folder that holds mods/. The Windows path is unverified."""
-    platform, env, home = (
-        platform or sys.platform,
-        os.environ if env is None else env,
-        home or Path.home(),
-    )
+    platform, env, home = where(platform, env, home)
     if platform == "darwin":
         return home / "Library/Application Support/0ad"
     if platform == "win32":
@@ -184,11 +184,7 @@ def game_dir(
 def config_path(
     platform: str | None = None, env: Mapping[str, str] | None = None, home: Path | None = None
 ) -> Path:
-    platform, env, home = (
-        platform or sys.platform,
-        os.environ if env is None else env,
-        home or Path.home(),
-    )
+    platform, env, home = where(platform, env, home)
     if platform == "darwin":
         return home / "Library/Application Support/zeroaid/config.toml"
     return config_root(platform, env, home) / "zeroaid/config.toml"
@@ -205,8 +201,7 @@ def game_config_file(
     platform: str | None = None, env: Mapping[str, str] | None = None, home: Path | None = None
 ) -> Path:
     """The game's user.cfg. The Linux and Windows paths are unverified."""
-    platform, home = platform or sys.platform, home or Path.home()
-    env = os.environ if env is None else env
+    platform, env, home = where(platform, env, home)
     if platform == "darwin":
         return game_dir(platform, env, home) / "config/user.cfg"
     return config_root(platform, env, home) / "0ad/config/user.cfg"

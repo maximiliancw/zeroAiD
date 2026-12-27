@@ -31,10 +31,11 @@ class FakeCompletions:
         return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
 
 
-def advisor(tmp_path, **fake):
+def advisor(tmp_path, tip_timeout=None, **fake):
     completions = FakeCompletions(**fake)
     client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-    return Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=client), completions
+    adv = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=client, tip_timeout=tip_timeout)
+    return adv, completions
 
 
 def logged(tmp_path):
@@ -134,21 +135,13 @@ def test_recent_conversation_is_sent_with_the_next_request(tmp_path):
     assert prompt.endswith("The player asks: What now?")
 
 
-def test_tips_get_their_own_timeout(tmp_path, monkeypatch):
-    seen = []
-
-    def fake_client(self, timeout):
-        seen.append(timeout)
-        return SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions(content="Scout.")))
-
-    monkeypatch.setattr(Endpoint, "client", fake_client)
-    adv = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", tip_timeout=40)
+def test_tips_get_their_own_timeout(tmp_path):
+    """One client; a tip passes its longer timeout per request, an answer uses the client's."""
+    adv, completions = advisor(tmp_path, chunks=["Yes."], content="Scout.", tip_timeout=40)
     adv.tip("# r", 1.0)
-    assert seen == [15, 40]
-    assert adv.client is not adv.tip_client
-    injected = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
-    shared = Advisor(ENDPOINT, 15, tmp_path / "log.jsonl", client=injected, tip_timeout=40)
-    assert shared.tip_client is injected
+    list(adv.answer("Ready?", "# r", 2.0))
+    assert completions.calls[0]["timeout"] == 40
+    assert "timeout" not in completions.calls[1]
 
 
 def test_system_prompt_requires_affordable_options():

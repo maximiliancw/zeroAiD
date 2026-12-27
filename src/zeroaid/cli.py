@@ -25,6 +25,7 @@ from zeroaid.bridge import Bridge
 from zeroaid.config import (
     Config,
     config_path,
+    exchange_dir,
     game_config_file,
     game_dir,
     load,
@@ -74,7 +75,7 @@ class Runner:
         reviews_dir: Path | None = None,
     ) -> None:
         self.cfg = cfg
-        self.bridge = bridge or Bridge(cfg.exchange_dir())
+        self.bridge = bridge or Bridge(exchange_dir(cfg.game()))
         reviews_dir = reviews_dir or review.folder(config_path())
         log_path = reviews_dir.parent / "advisor.jsonl"  # beside the config, as the hub reads
         self.review = review.Review(reviews_dir, cfg.game())
@@ -383,7 +384,7 @@ def install(path: Path) -> int:
     print(f"Mod installed to {install_mod(cfg.game())}")
     service.update_user_cfg(cfg.user_cfg(), on=True)
     print(f"Mod enabled in {cfg.user_cfg()}")
-    watch = cfg.exchange_dir() / "state.json"
+    watch = exchange_dir(cfg.game()) / "state.json"
     watch.parent.mkdir(parents=True, exist_ok=True)  # the watched folder must exist
     file, loaded = service.install_service(exe, watch)
     print(f"Service {'loaded' if loaded else 'written but not loaded'}: {file}")

@@ -31,15 +31,6 @@ def given_tip(record: dict) -> bool:
     return record.get("kind") == "tip" and not record.get("none")
 
 
-def _reached(samples: list[dict], phase: str) -> float | None:
-    """Game time of the first sample in `phase` that follows a sample in another one. None when
-    the match began there (an advisor restart mid-match never saw the change) or never got there."""
-    for before, s in zip(samples, samples[1:], strict=False):
-        if s["phase"] == phase and before["phase"] != phase:
-            return s["time"]
-    return None
-
-
 @dataclass(frozen=True)
 class Match:
     id: int  # ms timestamp of the match start
@@ -80,13 +71,18 @@ class Match:
     def pop_10(self) -> int | None:
         return review.pop_at(self.samples, review.CHECKPOINTS[1])
 
+    def _reached(self, phase: str) -> float | None:
+        """Game time the match entered `phase`. None when it began there (an advisor restart
+        mid-match never saw the change) or never got there."""
+        return next((t for t, p in self.phase_changes if p == phase), None)
+
     @property
     def town_at(self) -> float | None:
-        return _reached(self.samples, "town")
+        return self._reached("town")
 
     @property
     def city_at(self) -> float | None:
-        return _reached(self.samples, "city")
+        return self._reached("city")
 
     @property
     def loss(self) -> tuple[int, float, float] | None:

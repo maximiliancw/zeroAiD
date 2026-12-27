@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from zeroaid.config import Config, config_path, game_dir, load
+from zeroaid.config import Config, config_path, exchange_dir, game_dir, load
 
 HOME = Path("/home/u")
 LLM = {"base_url": "http://localhost:8080/v1", "model": "m"}
@@ -108,7 +108,7 @@ def test_the_keychain_is_read_once_per_item_with_a_timeout(monkeypatch):
 
 def test_exchange_dir_honours_game_dir_override(tmp_path):
     cfg = Config.model_validate({"voice": False, "game_dir": str(tmp_path), "llm": LLM})
-    assert cfg.exchange_dir() == tmp_path / "mods/user/moddata/zeroaid"
+    assert exchange_dir(cfg.game()) == tmp_path / "mods/user/moddata/zeroaid"
 
 
 def test_game_config_file_per_platform():

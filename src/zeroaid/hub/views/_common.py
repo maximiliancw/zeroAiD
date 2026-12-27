@@ -44,14 +44,6 @@ def loaded() -> tuple[list[Match], list[dict]]:
     return history.load(review.folder(config()), records), records
 
 
-def matches() -> list[Match]:
-    return loaded()[0]
-
-
-def records() -> list[dict]:
-    return loaded()[1]
-
-
 PAGES = {  # url path (= the view module) -> title, icon; in navigation order
     "dashboard": ("Dashboard", ":material/dashboard:"),
     "insights": ("Insights", ":material/lightbulb:"),
@@ -66,7 +58,7 @@ def page(name: str) -> st.Page:
     because the views import this module."""
     title, icon = PAGES[name]
     render = import_module(f"zeroaid.hub.views.{name}").render
-    return st.Page(lambda: render(matches()), title=title, icon=icon, url_path=name)
+    return st.Page(lambda: render(loaded()[0]), title=title, icon=icon, url_path=name)
 
 
 def has(found: list[Match]) -> bool:

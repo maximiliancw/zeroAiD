@@ -7,7 +7,7 @@ from zeroaid.hub.views import _common
 
 st.set_page_config(page_title="zeroAiD hub", layout="wide")
 
-found = _common.matches()
+found = _common.loaded()[0]
 with st.sidebar:
     st.caption(f"Data: {review.folder(_common.config())}")
     st.metric("Matches", len(found))

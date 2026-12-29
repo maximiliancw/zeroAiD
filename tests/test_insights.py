@@ -78,20 +78,20 @@ def test_a_rule_needs_the_data_it_reads_not_just_matches():
 
 
 @pytest.mark.parametrize(
-    ("pop10", "kind"), [(60, "act"), (100, "watch"), (150, "good")], ids=["far", "near", "past"]
+    ("pop10", "kind"), [(80, "act"), (95, "watch"), (120, "good")], ids=["slipped", "below", "up"]
 )
-def test_opening_pace_sets_the_population_against_petras_town_mark(pop10, kind):
-    recent, earlier = lots(5, pop5=40, pop10=pop10), lots(2, pop5=30, pop10=50)
+def test_opening_pace_sets_the_recent_matches_against_the_players_earlier_ones(pop10, kind):
+    recent, earlier = lots(5, pop5=40, pop10=pop10), lots(2, pop5=30, pop10=100)
     found = rules.opening_pace(recent + earlier)
     assert found and found.kind == kind and found.title == "Opening pace"
-    assert f"5:00 40 (earlier 30), 10:00 {pop10} (earlier 50)" in found.evidence
-    assert "Petra (medium, balanced)" in found.evidence and "150 units" in found.evidence
-    assert (f"{150 - pop10} short" if pop10 < 150 else "past it") in found.evidence
+    assert f"5:00 40 (earlier 30), 10:00 {pop10} (earlier 100)" in found.evidence
+    assert "Petra" not in found.evidence  # the opponent's town mark is not the player's target
+    assert ("best 10:00 so far is 120" if kind == "good" else "Get back to 100") in found.advice
 
 
-def test_opening_pace_uses_the_usual_difficulty():
-    hard = lots(4, pop10=90, level=4) + lots(1, pop10=90, level=2)
-    assert "Petra (hard, balanced)" in rules.opening_pace(hard).evidence
+def test_opening_pace_without_earlier_matches_asks_to_beat_the_best():
+    found = rules.opening_pace(lots(3, pop10=120) + lots(1, pop10=140))
+    assert found.kind == "watch" and "Beat your best so far, 140, by 10:00" in found.advice
 
 
 def test_town_phase_counts_the_matches_that_never_got_there():
@@ -100,12 +100,18 @@ def test_town_phase_counts_the_matches_that_never_got_there():
     assert found and found.kind == "act"
     assert "starts at 9:00 (median)" in found.evidence
     assert "2 of 4 matches never reached" in found.evidence
-    assert "150 units" in found.advice
+    assert "as soon as you can afford it: your fastest was 9:00" in found.advice
+    never = rules.town_phase(lots(3, town=None, pop10=40, end=900.0))
+    assert never.advice.endswith("afford it.")
 
 
-def test_town_phase_is_slow_or_good_by_the_median():
-    assert rules.town_phase(lots(4, town=840.0)).kind == "watch"
-    assert rules.town_phase(lots(4, town=420.0)).kind == "good"
+def test_town_phase_is_slow_against_the_players_own_earlier_matches():
+    slower = rules.town_phase(lots(5, town=840.0) + lots(3, town=480.0))
+    assert slower.kind == "watch" and "starts at 14:00 (median, earlier 8:00)" in slower.evidence
+    assert rules.town_phase(lots(5, town=420.0) + lots(3, town=480.0)).kind == "good"
+    assert rules.town_phase(lots(4, town=840.0)).kind == "good"  # nothing of their own to beat
+    one_missed = rules.town_phase(lots(5, town=480.0) + lots(1, town=None, pop10=40, end=900.0))
+    assert one_missed.kind == "watch"  # below half: a look, not an act
 
 
 def test_town_phase_ignores_short_matches_and_matches_that_began_in_town():
@@ -114,18 +120,18 @@ def test_town_phase_ignores_short_matches_and_matches_that_began_in_town():
     assert rules.town_phase(lots(3, town=0.0)) is None  # started in town: no change seen
 
 
-def test_raids_name_the_minute_to_have_an_army_and_petras_rush():
+def test_drops_name_the_minute_to_have_an_army_and_petras_rush():
     matches = lots(3, loss=(900, 40)) + lots(1)
-    found = rules.raids(matches)
-    assert found and found.kind == "act"
+    found = rules.drops(matches)
+    assert found and found.kind == "act" and found.title == "Population drops"
     assert "3 of 4 matches" in found.evidence and "40 at the median" in found.evidence
-    assert "from about 15:00" in found.evidence
+    assert "from about 15:00" in found.evidence and "lost attack of your own" in found.evidence
     assert "army by 14:00" in found.advice
     assert "a rush of 19-32 units" in found.advice and "Petra (medium, balanced)" in found.advice
 
 
-def test_raids_that_are_rare_are_a_watch():
-    assert rules.raids(lots(3, loss=(900, 40)) + lots(4)).kind == "watch"
+def test_drops_that_are_rare_are_a_watch():
+    assert rules.drops(lots(3, loss=(900, 40)) + lots(4)).kind == "watch"
 
 
 def test_command_discipline_flags_the_habits_over_the_thresholds():
@@ -134,11 +140,12 @@ def test_command_discipline_flags_the_habits_over_the_thresholds():
     assert found and found.kind == "act"
     assert "90% of trains were one unit" in found.evidence
     assert "2% of commands stacked (latest 2%)" in found.evidence
-    assert "longest gather gap 3:20 (latest 3:20)" in found.evidence
+    assert "gather gap" not in found.evidence  # workers gather unordered: a gap is not idleness
     assert "back to work 0:45 after an army move" in found.evidence
     assert found.advice.startswith("Train in batches")  # the page adds its own "Next:"
-    for fix in ("batches", "queue orders", "under 2:00", "back to work"):
+    for fix in ("batches", "back to work"):
         assert fix in found.advice
+    assert "queue orders" not in found.advice  # 2% is their habit, not a slip from their own
 
 
 def test_command_discipline_praises_good_habits_and_watches_one_bad_one():
@@ -150,23 +157,32 @@ def test_command_discipline_praises_good_habits_and_watches_one_bad_one():
     assert "30% of commands stacked" in found.evidence
 
 
-def test_the_latest_match_is_set_against_the_players_median():
-    mixed = [make(n, stat=stats(i)) for n, i in enumerate((2, 0, 0, 0), start=1)]
-    found = rules.command_discipline(mixed)
-    assert "longest gather gap 1:30 (latest 1:50)" in found.evidence
+def test_stacking_less_than_in_their_own_earlier_matches_is_the_fix():
+    def stacking(queued: int) -> Stats:
+        return Stats(10.0, 100, queued, (), {}, 10, 9, 3, 1, 1, 60.0, 10.0)
+
+    lately = [make(n, stat=stacking(10)) for n in range(1, 6)]
+    earlier = [make(n, stat=stacking(30)) for n in range(6, 9)]
+    found = rules.command_discipline(lately + earlier)
+    assert found.kind == "watch" and "lately 10% of commands stacked, earlier 30%" in found.advice
+    assert rules.command_discipline(earlier + lately).kind == "good"  # the other way round
 
 
 def test_advisor_themes_name_the_topics_the_tips_repeat():
     said = ("Build houses now", "Pop cap is close", "more wood", "Barracks first")
     found = rules.advisor_themes(lots(3, tips=said))
     assert found and found.kind == "watch"
-    assert "tips on housing (6), wood (3), barracks (3)" in found.evidence
+    assert "tips on housing (in 3 matches), barracks (in 3 matches), wood (in 3 matches)" in (
+        found.evidence
+    )
     assert found.advice.startswith("Sort out housing")
 
 
 def test_advisor_themes_match_whole_words_not_the_middle_of_one():
     found = rules.advisor_themes(lots(3, tips=("The warehouse is full", "Build houses")))
-    assert found and "housing (3)" in found.evidence and "warehouse" not in found.evidence
+    assert (
+        found and "housing (in 3 matches)" in found.evidence and "warehouse" not in found.evidence
+    )
 
 
 def test_advisor_themes_stay_silent_without_a_repeat_or_without_tips():
@@ -175,31 +191,39 @@ def test_advisor_themes_stay_silent_without_a_repeat_or_without_tips():
     assert rules.advisor_themes([make(n, tips=("food",) * 3) for n in range(1, 3)]) is None
 
 
-def test_civilisations_rank_the_median_opening_with_two_matches_each():
-    matches = lots(2, civ="athen", pop10=140) + lots(3, civ="mace", pop10=100) + lots(1, civ="gaul")
+def test_civilisations_rank_the_median_opening_at_the_usual_difficulty():
+    matches = lots(3, civ="athen", pop10=140) + lots(4, civ="mace", pop10=100) + lots(2, civ="gaul")
     found = rules.civilisations(matches)
     assert found and found.kind == "good"
-    assert "athen 140 (2 matches), mace 100 (3 matches)" in found.evidence
+    ranked = "at 10:00 at medium: Athenians 140 (3 matches), Macedonians 100 (4 matches)"
+    assert ranked in found.evidence
     assert "gaul" not in found.evidence
-    assert found.advice.startswith("athen opens fastest")
+    assert found.advice.startswith("Athenians opens fastest")
 
 
-def test_civilisations_need_two_of_them_with_two_matches():
+def test_civilisations_need_two_of_them_with_min_matches_at_one_difficulty():
     assert rules.civilisations(lots(4, civ="athen")) is None
-    assert rules.civilisations(lots(2, civ="athen") + lots(1, civ="mace")) is None
+    assert rules.civilisations(lots(3, civ="athen") + lots(2, civ="mace")) is None
+    harder = lots(3, civ="athen", level=3) + lots(3, civ="mace", level=5)
+    assert rules.civilisations(harder) is None  # mace was played against another Petra
 
 
-def test_difficulty_suggests_the_next_one_once_the_opening_beats_petra():
-    found = rules.difficulty(lots(4, pop10=160))
+def test_difficulty_suggests_the_next_one_once_the_usual_one_is_kept_up():
+    found = rules.difficulty(lots(5, pop10=160) + lots(2, pop10=150))
     assert found and found.kind == "good"
-    assert "160" in found.evidence and "town mark of 150 at medium" in found.evidence
+    assert "last 5 matches at medium: none resigned" in found.evidence
+    assert "10:00 160 (earlier 150)" in found.evidence
     assert found.advice.startswith("Try hard") and "1.25x" in found.advice
-    assert rules.difficulty(lots(4, pop10=140)) is None
-    assert rules.difficulty(lots(4, pop10=160, level=5)) is None
+    assert rules.difficulty(lots(5, pop10=140) + lots(2, pop10=150)) is None  # slipped
+    assert rules.difficulty(lots(5, pop10=160)) is None  # nothing earlier to hold against
+    assert rules.difficulty(lots(5, pop10=160, level=5) + lots(2, pop10=150, level=5)) is None
 
 
-def test_difficulty_looks_at_the_last_five_only():
-    assert rules.difficulty(lots(5, pop10=160) + lots(5, pop10=60)) is not None
+def test_difficulty_reads_the_usual_level_only_and_waits_after_a_resignation():
+    kept = lots(5, pop10=160) + lots(2, pop10=150)
+    assert rules.difficulty(kept + lots(3, pop10=60, level=4)) is not None  # hard does not count
+    resigned = [make(1, pop10=160, stat=stats(1))] + kept[1:]  # hubdata's stats(1) resigned
+    assert rules.difficulty(resigned) is None
 
 
 def test_rhythm_counts_the_last_week_and_month_and_the_longest_break():
@@ -214,6 +238,8 @@ def test_rhythm_nudges_after_a_week_without_a_match():
     found = rules.rhythm([make(0, ago=a) for a in (8, 9, 20)], NOW)
     assert found and found.kind == "watch" and "0 matches in the last 7 days" in found.evidence
     assert "longest break between matches was 11 days" in found.evidence
+    stale = rules.rhythm([make(0, ago=a) for a in (30, 31, 32)], NOW)
+    assert "longest break between matches was 1 days" in stale.evidence  # not the 30 since
 
 
 def test_insights_put_the_most_actionable_first():
@@ -231,4 +257,4 @@ def test_the_fixture_history_yields_insights_end_to_end(tmp_path):
     write_history(folder)
     found = insights(load(folder, advice_log(tmp_path / "advisor.jsonl")))
     titles = [i.title for i in found]
-    assert "Opening pace" in titles and "Raids" in titles
+    assert "Opening pace" in titles and "Population drops" in titles

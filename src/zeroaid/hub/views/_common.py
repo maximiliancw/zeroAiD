@@ -1,4 +1,8 @@
-"""What every page shares: the cached load, the empty state, the matches as a table and charts."""
+"""What every page shares: the cached load, the empty state, the matches as a table and charts.
+
+Game time: a single clock reading (a metric, a timeline, prose) is shown as `mm:ss`; the
+columns and axes that are sorted or plotted hold minutes with one decimal, labelled "(min)".
+"""
 
 import os
 from importlib import import_module
@@ -13,17 +17,27 @@ from zeroaid.config import config_path
 from zeroaid.hub import history
 from zeroaid.hub.history import Match
 
+DOCS = "https://maximiliancw.github.io/zeroAiD"
 EMPTY = (
     "No matches recorded yet. Play a single-player match with the zeroaid mod enabled; "
-    "the advisor writes the data this hub reads."
+    "the advisor writes the data this hub reads. If you have played one, see "
+    f"[Install]({DOCS}/install/) and [Troubleshooting]({DOCS}/troubleshooting/)."
 )
 DATE_FMT = "%Y-%m-%d %H:%M"
 DATE_COLUMN = "YYYY-MM-DD HH:mm"  # the same, for a table column
-MINUTES = ("duration", "town_at", "city_at", "longest_gather_gap")  # shown in minutes; rows hold s
+MINUTES = ("duration", "town_at", "city_at", "at_cap", "longest_gather_gap")  # shown in min; rows s
 NUMBERS = (  # every numeric column that may hold None
     *("pop_5", "pop_10", "town_at", "city_at", "loss", "apm", "stacked"),
     *("single_trains", "longest_gather_gap", "rearm"),
 )
+# Categorical hues in a fixed order (blue, orange, aqua, yellow, magenta, green), the dark ones
+# stepped for Streamlit's dark surface: each series keeps its hue whatever the chart shows, and
+# adjacent pairs stay apart for colour-blind readers (validated with the dataviz palette checks).
+LIGHT = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+DARK = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"]
+MUTED = "#898781"  # annotation ink that reads on both surfaces
+POINT = alt.OverlayMarkDef(size=60)  # about 8 px across: a hover target, not a speck
+WHOLE = alt.Axis(tickMinStep=1)  # counts and units: no half a match, no half a unit
 
 
 def config() -> Path:
@@ -44,33 +58,38 @@ def loaded() -> tuple[list[Match], list[dict]]:
     return history.load(review.folder(config()), records), records
 
 
-PAGES = {  # url path (= the view module) -> title, icon; in navigation order
-    "dashboard": ("Dashboard", ":material/dashboard:"),
-    "insights": ("Insights", ":material/lightbulb:"),
-    "matches": ("Matches", ":material/table:"),
-    "match": ("Match", ":material/sports_esports:"),
-    "advisor": ("Advisor", ":material/psychology:"),
+PAGES = {  # url path (= the view module) -> title; in navigation order
+    "dashboard": "Dashboard",
+    "insights": "Insights",
+    "matches": "Matches",
+    "match": "Match",
+    "advisor": "Advisor",
 }
 
 
 def page(name: str) -> st.Page:
     """One of PAGES, built per script run as `st.Page` must be. The view is imported here
     because the views import this module."""
-    title, icon = PAGES[name]
     render = import_module(f"zeroaid.hub.views.{name}").render
-    return st.Page(lambda: render(loaded()[0]), title=title, icon=icon, url_path=name)
+    return st.Page(lambda: render(loaded()[0]), title=PAGES[name], url_path=name)
 
 
-def has(found: list[Match]) -> bool:
-    """False, after saying why, when a page has nothing to show."""
+def has(found: list[Match], title: str) -> bool:
+    """The page's title, then False after saying why when it has nothing to show."""
+    st.title(title)
     if not found:
         st.info(EMPTY)
     return bool(found)
 
 
+def palette() -> list[str]:
+    return DARK if st.context.theme.type == "dark" else LIGHT
+
+
 def frame(found: list[Match]) -> pd.DataFrame:
-    """The matches table: durations and phase times in minutes, `stacked` in percent and `number`
-    counting the matches from 1, the oldest. A missing number is <NA>: a blank cell, not "None"."""
+    """The matches table: civilisations by name, durations and phase times in minutes, `stacked`
+    in percent and `number` counting the matches from 1, the oldest. A missing number is <NA>:
+    a blank cell, not "None"."""
     df = pd.DataFrame(history.rows(found))
     df[list(NUMBERS)] = df[list(NUMBERS)].astype("Float64")
     df["number"] = range(len(df), 0, -1)
@@ -80,33 +99,27 @@ def frame(found: list[Match]) -> pd.DataFrame:
     return df
 
 
-# Categorical hues in a fixed order (blue, orange, aqua, yellow, magenta, green): the slices of a
-# donut keep their hue whatever their rank, and adjacent pairs stay apart for colour-blind readers.
-PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
-
-
 def hbar(df: pd.DataFrame, x: str, y: str, label: str | None = None, height: int = 0) -> None:
     """A horizontal bar chart of column `x` per `y`, the longest bar on top."""
     st.altair_chart(
         alt.Chart(df, mark="bar", height=height or 80 + 30 * len(df)).encode(
-            alt.X(f"{x}:Q", title=label or x), alt.Y(f"{y}:N", sort="-x", title=None)
+            alt.X(f"{x}:Q", title=label or x, axis=WHOLE),
+            alt.Y(f"{y}:N", sort="-x", title=None),
+            color=alt.value(palette()[0]),
+            tooltip=[alt.Tooltip(f"{y}:N", title=y), alt.Tooltip(f"{x}:Q", title=label or x)],
         ),
         width="stretch",
     )
 
 
-def donut(df: pd.DataFrame, theta: str, key: str) -> None:
-    """A donut of column `theta` per `key`: each slice's share of the whole, its count beside it."""
-    share = alt.Theta(f"{theta}:Q", stack=True)
-    arc = alt.MarkDef("arc", innerRadius=55, outerRadius=95, stroke="white", strokeWidth=2)
-    ring = alt.Chart(df, mark=arc, height=260).encode(  # room for the labels outside the ring
-        share,
-        alt.Color(f"{key}:N", title=None, scale=alt.Scale(range=PALETTE)),
-        tooltip=[f"{key}:N", f"{theta}:Q"],
+def series(columns: dict[str, str]) -> alt.Color:
+    """The colour of a `series` field folded from `columns` (column -> legend name): the names in
+    the given order, one hue each, and no legend when there is one series, as the title names it."""
+    names = list(columns.values())
+    legend = alt.Legend(orient="top", title=None) if len(names) > 1 else None
+    return alt.Color(
+        "series:N", scale=alt.Scale(domain=names, range=palette()[: len(names)]), legend=legend
     )
-    text = alt.MarkDef("text", radius=106, color="#616161")
-    labels = alt.Chart(df, mark=text).encode(share, text=f"{theta}:Q")
-    st.altair_chart(ring + labels, width="stretch")
 
 
 def show_plans(m: Match) -> None:

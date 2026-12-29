@@ -77,13 +77,16 @@ def test_dashboard_shows_the_totals_and_says_what_its_tips_count(reviews):
     assert "Advisor usage" in texts(at)
     tips = next(m for m in at.metric if m.label == "Tips / questions")
     assert "recorded matches" in tips.help
+    assert "5:00 in 4 of 4, 10:00 in 4 of 4, the town phase in 4 of 4" in texts(at)
 
 
 def test_insights_show_cards_with_a_kind_icon(reviews):
     at = run_page("insights")
     assert not at.exception
     cards = [s.value for s in at.subheader]
-    assert cards and all(c[0] in "🔴🟡🟢" for c in cards)
+    assert cards and all(
+        c.endswith(("-badge[Act]", "-badge[Watch]", "-badge[Good]")) for c in cards
+    )
 
 
 def test_insights_wait_for_three_matches(tmp_path, empty):
@@ -97,9 +100,9 @@ def test_matches_lists_the_matches_and_filters_them(reviews):
     at = run_page("matches")
     assert not at.exception
     assert at.caption[0].value == "4 of 4 matches"
-    at.multiselect[0].select("mace").run()
+    at.multiselect[0].select("Macedonians").run()
     assert at.caption[0].value == "2 of 4 matches"
-    at.multiselect[0].unselect("mace").run()
+    at.multiselect[0].unselect("Macedonians").run()
     at.text_input[0].input("nonsense").run()
     assert at.caption[0].value == "0 of 4 matches"
 
@@ -116,7 +119,7 @@ def test_match_shows_the_newest_review_with_its_stats_and_timeline(reviews):
     assert at.selectbox[0].value == FIRST_ID + 3 * DAY_MS
     assert "Review" in texts(at) and "Commands" in texts(at) and "Plan changes" in texts(at)
     assert "Slow wood." in texts(at) and "# Match" not in texts(at)
-    assert at.selectbox[0].options[0].endswith(" · mace · 20:00")
+    assert at.selectbox[0].options[0].endswith(" · Macedonians · 20:00")
 
 
 def test_model_written_plans_are_shown_as_text_not_markdown(reviews, monkeypatch):
@@ -131,26 +134,45 @@ def test_model_written_plans_are_shown_as_text_not_markdown(reviews, monkeypatch
         )  # st.markdown would have rendered the image and link
 
 
-def test_match_honours_the_selected_match(reviews):
-    at = AppTest.from_function(selected_script, args=(FIRST_ID,), default_timeout=60).run()
+def test_match_puts_the_shown_match_in_the_url(reviews):
+    at = run_page("match")
     assert not at.exception
-    assert at.selectbox[0].value == FIRST_ID
+    assert at.query_params["match"] == str(at.selectbox[0].value)
 
 
-def selected_script(chosen: int) -> None:
-    import streamlit as st
+def test_match_reads_the_match_from_the_url(reviews):
+    at = AppTest.from_function(page_script, args=("match",), default_timeout=60)
+    at.query_params["match"] = str(FIRST_ID + DAY_MS)
+    at.run()
+    assert not at.exception
+    assert at.selectbox[0].value == FIRST_ID + DAY_MS
+    at = AppTest.from_function(page_script, args=("match",), default_timeout=60)
+    at.query_params["match"] = "nonsense"
+    at.run()
+    assert not at.exception and at.selectbox[0].value == FIRST_ID + 3 * DAY_MS
 
-    from zeroaid.hub.views import _common, match
 
-    st.session_state["match"] = chosen
-    match.render(_common.loaded()[0])
+def test_every_page_has_a_title_and_the_empty_state_links_the_docs(empty):
+    for name, title in _common.PAGES.items():
+        at = run_page(name)
+        assert [t.value for t in at.title] == [title]
+    assert "troubleshooting/" in _common.EMPTY
+
+
+def test_matches_say_so_when_no_match_fits_and_reset_the_filters(reviews):
+    at = run_page("matches")
+    at.text_input[0].input("nonsense").run()
+    assert "No match fits the filters." in [i.value for i in at.info]
+    assert not at.dataframe
+    at.button[0].click().run()
+    assert at.caption[0].value == "4 of 4 matches" and at.text_input[0].value == ""
 
 
 def test_advisor_lists_the_questions_and_searches_them(reviews):
     at = run_page("advisor")
     assert not at.exception
     assert "Questions and answers" in texts(at)
-    assert ("Tip hit rate", "53%") in [(m.label, m.value) for m in at.metric]
+    assert ("Tip calls with a tip", "53%") in [(m.label, m.value) for m in at.metric]
     at.text_input[0].input("what now").run()
     assert not at.exception
 
@@ -167,7 +189,7 @@ def test_match_timeline_shows_blanks_and_a_marker_never_none(reviews):
 def test_the_advisor_owns_up_to_records_it_cannot_place(reviews):
     at = run_page("advisor")
     captions = [c.value for c in at.caption]
-    assert "1 records predate the first recorded match and belong to none." in captions
+    assert "1 record predates the first recorded match and belongs to none." in captions
     assert "1 of 1 questions" not in captions and "4 of 4 questions" in captions
     at.text_input[0].input("what now").run()
     assert "4 of 4 questions" in [c.value for c in at.caption]

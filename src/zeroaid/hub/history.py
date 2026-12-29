@@ -11,12 +11,28 @@ from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import groupby
+from itertools import groupby, pairwise
 from pathlib import Path
 
 from zeroaid import commands, pace, review
 
 _DEADLINE = re.compile(r"by \d+:\d\d")  # the "by MM:SS" a plan names for its first step
+CIVS = {  # the game's civ codes, as the samples hold them, to the names the player knows
+    "athen": "Athenians",
+    "brit": "Britons",
+    "cart": "Carthaginians",
+    "gaul": "Gauls",
+    "han": "Han",
+    "iber": "Iberians",
+    "kush": "Kushites",
+    "mace": "Macedonians",
+    "maur": "Mauryas",
+    "pers": "Persians",
+    "ptol": "Ptolemies",
+    "rome": "Romans",
+    "sele": "Seleucids",
+    "spart": "Spartans",
+}
 
 
 def median(values: Iterable[float | None]) -> float | None:
@@ -48,8 +64,24 @@ class Match:
         return self.samples[0].get("civ", "?")
 
     @property
+    def civ_name(self) -> str:
+        """The civilisation's name; a code from a mod the table does not know is shown as is."""
+        return CIVS.get(self.civ, self.civ)
+
+    @property
     def duration(self) -> float:
         return self.samples[-1]["time"]
+
+    @property
+    def at_cap(self) -> float:
+        """Game seconds spent at the population cap, where nothing could be trained: the time
+        from a capped sample to the next. A sample without a known cap (`popCap` null) is not
+        capped."""
+        return sum(
+            b["time"] - a["time"]
+            for a, b in pairwise(self.samples)
+            if review.finite(a.get("popCap")) and a["pop"] >= a["popCap"]
+        )
 
     @property
     def phase(self) -> str:
@@ -86,7 +118,7 @@ class Match:
 
     @property
     def loss(self) -> tuple[int, float, float] | None:
-        """Units lost in the biggest raid, and the game times it fell from and to."""
+        """Units lost in the biggest population drop, and the game times it fell from and to."""
         if (found := review.biggest_loss(self.samples)) is None:
             return None
         a, b = found
@@ -159,9 +191,16 @@ def advice_log(path: Path | None) -> list[dict]:
             record = json.loads(line)
         except ValueError:
             continue
-        if isinstance(record, dict) and isinstance(record.get("at"), int | float):
+        if not isinstance(record, dict) or not review.finite(record.get("at")):
+            continue
+        try:
             when = datetime.fromtimestamp(record["at"]).strftime("%Y-%m-%d %H:%M:%S")
-            found.append(record | {"when": when})
+        except (OverflowError, OSError, ValueError):  # a number, but not a time
+            continue
+        game_time = record.get("game_time")  # the pages format it: null or NaN would crash them
+        found.append(
+            record | {"when": when, "game_time": game_time if review.finite(game_time) else 0.0}
+        )
     return sorted(found, key=lambda r: r["at"])
 
 
@@ -207,7 +246,7 @@ def rows(matches: list[Match]) -> list[dict]:
             {
                 "id": m.id,
                 "started": m.started,
-                "civ": m.civ,
+                "civ": m.civ_name,
                 "duration": m.duration,
                 "phase": m.phase,
                 "peak_pop": m.peak_pop,
@@ -216,6 +255,7 @@ def rows(matches: list[Match]) -> list[dict]:
                 "pop_10": m.pop_10,
                 "town_at": m.town_at,
                 "city_at": m.city_at,
+                "at_cap": m.at_cap,
                 "loss": m.loss[0] if m.loss else None,
                 "difficulty": m.petra.name,
                 "behavior": m.petra.behavior,
@@ -237,16 +277,22 @@ def _numbers(records: list[dict], key: str) -> list[float]:
 
 
 def totals(matches: list[Match]) -> dict:
-    """The dashboard's headline numbers; empty without matches."""
+    """The dashboard's headline numbers; empty without matches. Each median comes with the count
+    of matches that had the value: a match that ended at 4:35 has no 5:00 population."""
     if not matches:
         return {}
     advice = [a for m in matches for a in m.advice]
+    pop_5, pop_10 = [m.pop_5 for m in matches], [m.pop_10 for m in matches]
+    town_at = [m.town_at for m in matches]
     return {
         "matches": len(matches),
         "hours": sum(m.duration for m in matches) / 3600,
-        "median_pop_5": median(m.pop_5 for m in matches),
-        "median_pop_10": median(m.pop_10 for m in matches),
-        "median_town_at": median(m.town_at for m in matches),
+        "median_pop_5": median(pop_5),
+        "median_pop_10": median(pop_10),
+        "median_town_at": median(town_at),
+        "with_pop_5": sum(v is not None for v in pop_5),
+        "with_pop_10": sum(v is not None for v in pop_10),
+        "with_town_at": sum(v is not None for v in town_at),
         "tips": sum(m.tips for m in matches),
         "questions": sum(m.questions for m in matches),
         "median_latency": median(_numbers(advice, "latency_s")),

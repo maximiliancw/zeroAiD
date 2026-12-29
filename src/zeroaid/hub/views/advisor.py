@@ -17,7 +17,10 @@ def _histogram(df: pd.DataFrame, column: str, title: str) -> None:
         return
     st.altair_chart(
         alt.Chart(df.dropna(subset=[column]), mark="bar").encode(
-            alt.X(f"{column}:Q", bin=True, title=title), alt.Y("count()", title="records")
+            alt.X(f"{column}:Q", bin=True, title=title),
+            alt.Y("count()", title="advisor calls", axis=_common.WHOLE),
+            color=alt.value(_common.palette()[0]),
+            tooltip=[alt.Tooltip(f"{column}:Q", bin=True, title=title), "count()"],
         ),
         width="stretch",
     )
@@ -49,9 +52,8 @@ def _questions(df: pd.DataFrame) -> None:
 
 
 def render(found: list[Match]) -> None:
-    if not _common.has(found):
+    if not _common.has(found, "Advisor"):
         return
-    st.title("Advisor")
     records = _common.loaded()[1]  # the whole log, which holds more than the matches' advice
     df = pd.DataFrame(records)
     if df.empty:
@@ -61,14 +63,19 @@ def render(found: list[Match]) -> None:
     rate = history.tip_hit_rate(records)
     cols = st.columns(3)
     cols[0].metric(
-        "Tip hit rate",
+        "Tip calls with a tip",
         "–" if rate is None else f"{rate:.0%}",
-        help="Tip calls that had a tip to give",
+        help="The advisor is asked for a tip at intervals and may have none to give. This is "
+        "the share of those calls where it did.",
     )
     cols[1].metric("Records", len(df))
     cols[2].metric("Questions", int((df["kind"] == "answer").sum()))
     if orphans := history.unmatched(found, records):
-        st.caption(f"{orphans} records predate the first recorded match and belong to none.")
+        st.caption(
+            "1 record predates the first recorded match and belongs to none."
+            if orphans == 1
+            else f"{orphans} records predate the first recorded match and belong to none."
+        )
 
     _questions(df)
 
@@ -82,7 +89,7 @@ def render(found: list[Match]) -> None:
     st.header("Plans")
     for m in found:
         if m.plans:
-            with st.expander(f"{m.started:{_common.DATE_FMT}}  {m.civ}"):
+            with st.expander(f"{m.started:{_common.DATE_FMT}} · {m.civ_name}"):
                 _common.show_plans(m)
 
     st.header("Modes")

@@ -11,8 +11,8 @@ from zeroaid.hub.history import Match, advice_log, load, rows, totals
 
 ROW_KEYS = [
     "id", "started", "civ", "duration", "phase", "peak_pop", "peak_workers", "pop_5", "pop_10",
-    "town_at", "city_at", "loss", "difficulty", "behavior", "resigned", "tips", "questions",
-    "apm", "stacked", "single_trains", "longest_gather_gap", "rearm",
+    "town_at", "city_at", "at_cap", "loss", "difficulty", "behavior", "resigned", "tips",
+    "questions", "apm", "stacked", "single_trains", "longest_gather_gap", "rearm",
 ]  # fmt: skip
 
 
@@ -156,6 +156,9 @@ def test_totals_sum_up_the_matches_and_the_advisor(tmp_path):
         "median_pop_5": 60,
         "median_pop_10": 90,
         "median_town_at": 540.0,
+        "with_pop_5": 3,
+        "with_pop_10": 3,
+        "with_town_at": 3,
         "tips": 6,
         "questions": 3,
         "median_latency": 2.0,
@@ -220,3 +223,38 @@ def test_unmatched_counts_what_the_log_cannot_place(tmp_path):
     _, _, matches = hub(tmp_path)
     records = history.advice_log(tmp_path / "advisor.jsonl")
     assert history.unmatched(matches, records) == 1
+
+
+def test_odd_numbers_in_the_files_are_skipped_not_crashed_on(tmp_path):
+    folder = tmp_path / "reviews"
+    folder.mkdir()
+    good = {"time": 0.0, "pop": 5, "popCap": None, "workers": 5, "phase": "village"}
+    (folder / "1000.jsonl").write_text(
+        json.dumps(good) + "\n" + json.dumps(good | {"time": 30.0, "pop": None}) + "\n"
+    )
+    log = tmp_path / "advisor.jsonl"
+    log.write_text(
+        '{"at": NaN, "kind": "tip", "game_time": 1}\n'
+        '{"at": 1e30, "kind": "tip", "game_time": 1}\n'
+        '{"at": 2.0, "kind": "tip", "game_time": null}\n'
+        '{"at": 3.0, "kind": "answer", "game_time": NaN}\n'
+    )
+    records = advice_log(log)
+    assert [r["game_time"] for r in records] == [0.0, 0.0]
+    (m,) = load(folder, records)
+    assert len(m.samples) == 1 and m.peak_pop == 5 and len(m.advice) == 2
+
+
+def test_at_cap_counts_the_time_from_a_capped_sample_to_the_next():
+    capped = [sample(0, pop=50), sample(30, pop=50), sample(60, pop=40), sample(90, pop=50)]
+    assert match(capped).at_cap == 60.0  # 0-30 and 30-60; the last sample has no next one
+    assert match([sample(0), sample(30)]).at_cap == 0.0
+    unknown = [sample(0, pop=50) | {"popCap": None}, sample(30, pop=50)]
+    assert match(unknown).at_cap == 0.0
+    foreign = [sample(0, pop=50) | {"popCap": "many"}, sample(30, pop=50)]
+    assert match(foreign).at_cap == 0.0  # not a number: no cap known, not a crash
+
+
+def test_civ_names_come_from_the_game_codes_and_unknown_codes_stay():
+    assert match([sample(0) | {"civ": "mace"}]).civ_name == "Macedonians"
+    assert match([sample(0) | {"civ": "mymod"}]).civ_name == "mymod"

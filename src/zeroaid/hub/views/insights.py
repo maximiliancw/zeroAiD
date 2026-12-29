@@ -6,13 +6,12 @@ from zeroaid.hub import insights
 from zeroaid.hub.history import Match
 from zeroaid.hub.views import _common
 
-ICONS = {"act": "🔴", "watch": "🟡", "good": "🟢"}
+BADGES = {"act": ":red-badge[Act]", "watch": ":orange-badge[Watch]", "good": ":green-badge[Good]"}
 
 
 def render(found: list[Match]) -> None:
-    if not _common.has(found):
+    if not _common.has(found, "Insights"):
         return
-    st.title("Insights")
     if len(found) < insights.MIN_MATCHES:
         st.info(f"Insights need {insights.MIN_MATCHES} matches; {len(found)} recorded so far.")
         return
@@ -21,6 +20,6 @@ def render(found: list[Match]) -> None:
         st.info("Nothing to report yet: the matches so far have too little data for the rules.")
     for card in cards:
         with st.container(border=True):
-            st.subheader(f"{ICONS[card.kind]} {card.title}")
+            st.subheader(f"{card.title} {BADGES[card.kind]}")
             st.write(card.evidence)
             st.markdown(f"**Next:** {card.advice}")

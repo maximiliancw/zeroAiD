@@ -5,11 +5,12 @@ import streamlit as st
 from zeroaid import review
 from zeroaid.hub.views import _common
 
-st.set_page_config(page_title="zeroAiD hub", layout="wide")
+st.set_page_config(layout="wide")  # the browser tab is titled by the page
 
 found = _common.loaded()[0]
 with st.sidebar:
-    st.caption(f"Data: {review.folder(_common.config())}")
+    st.caption("Data folder")
+    st.code(str(review.folder(_common.config())), language=None, wrap_lines=False)
     st.metric("Matches", len(found))
     if found:
         st.caption(f"Last match: {found[0].started:{_common.DATE_FMT}}")

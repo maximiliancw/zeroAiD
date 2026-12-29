@@ -13,7 +13,7 @@ All tests are under `tests/`, one file per module, and use `pytest`.
 | `test_digest.py` | The Markdown report, rendered from recorded snapshots |
 | `test_advisor.py` | LLM calls against a stub client: answers, tips, `NONE` handling |
 | `test_runner.py` | The match loop in `cli.py`: alerts, tips, errors from the endpoints |
-| `test_cli.py` | The subcommands: `run`, `check`, `install`, `uninstall`, `status`, `hub`, `review` |
+| `test_cli.py` | The subcommands: `init`, `run`, `check`, `install`, `uninstall`, `status`, `hub`, `review` |
 | `test_config.py` | Config parsing, rejected unknown keys, per-OS folders |
 | `test_service.py` | Login service files per OS, `user.cfg` editing, the single-instance lock |
 | `test_voice.py` | Push-to-talk, speech endpoints and the speech priority queue |
@@ -80,8 +80,28 @@ Run it after changes to the mod or to the file contract.
 
 ## The single-instance lock
 
-The advisor takes a lock file, `zeroaid.lock`, next to `config.toml` (`fcntl.flock` on macOS and Linux, `msvcrt.locking` on Windows). No test binds a network port. The tests that take the real lock, `test_lock_is_exclusive_until_released` in `test_service.py` and `test_run_exits_when_already_running` and `test_run_writes_the_review_when_interrupted` in `test_cli.py`, point the config folder at a temporary directory, so they run in a sandbox or container without any special setting and never touch your real lock.
+The advisor takes a lock file, `zeroaid.lock`, next to the default `config.toml` whatever `--config` says (`fcntl.flock` on macOS and Linux, `msvcrt.locking` on Windows). No test binds a network port. The tests that take the real lock, `test_lock_is_exclusive_until_released` in `test_service.py` and `test_run_exits_when_already_running` and `test_run_writes_the_review_when_interrupted` in `test_cli.py`, point the config folder at a temporary directory, so they run in a sandbox or container without any special setting and never touch your real lock.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It uses an Ubuntu runner and a matrix of Python 3.12, 3.13 and 3.14. Each job installs `libportaudio2`, which the `sounddevice` import needs, then runs `uv sync --group dev`, `ruff format --check`, `ruff check`, `ty check` and `pytest -q`.
+Every action is pinned to a commit, and every job gets only the permissions it needs.
+
+| Workflow | When | What it does |
+| --- | --- | --- |
+| `ci.yml` | pull requests, `main`, releases | `ruff` and `ty`; `pytest` on Ubuntu (Python 3.12 to 3.14), macOS and Windows; builds the wheel, installs it and checks that it carries the mod and its data files. A Windows failure does not block yet. |
+| `security.yml` | pull requests, `main`, weekly | `zizmor` audits the workflows, `uv audit` checks the locked dependencies for known vulnerabilities. |
+| `docs.yml` | pull requests that touch the docs, `main` | Builds this site in strict mode; deploys it from `main`. |
+| `dependabot-automerge.yml` | Dependabot's pull requests | Merges minor and patch updates of the dev tools once the required checks pass. Runtime dependencies and actions wait for a review. |
+| `release.yml` | a `v*` tag | See below. |
+
+`CI OK` and `Security OK` are the checks of `ci.yml` and `security.yml` that the branch rules require. The Ubuntu jobs install `libportaudio2`, which the `sounddevice` import needs.
+
+The repository settings that GitHub does not read from files are in `scripts/github-settings.sh`.
+
+## Release
+
+1. Run `uv version --bump minor` (or `patch`) and merge that change.
+2. Tag the merge commit and push the tag, for example `git tag v0.2.0 && git push origin v0.2.0`.
+3. Approve the `pypi` deployment on the workflow run.
+
+`release.yml` runs the CI gate, checks that the tag matches the version, publishes to PyPI with trusted publishing and attestations, and creates the GitHub release with generated notes.

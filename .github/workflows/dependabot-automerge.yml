@@ -1,0 +1,27 @@
+# Merges minor and patch updates of the dev tools once the required checks pass. Everything that
+# ships to users or runs with a write token (runtime dependencies, actions) waits for a review.
+name: Dependabot auto-merge
+on: pull_request
+permissions: {}
+concurrency:
+  group: automerge-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  automerge:
+    name: Enable auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'maximiliancw/zeroAiD'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # merge
+      pull-requests: write # turn on auto-merge
+    steps:
+      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        id: meta
+      - if: >-
+          steps.meta.outputs.dependency-group == 'dev-tools' &&
+          steps.meta.outputs.update-type != 'version-update:semver-major'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ github.token }}

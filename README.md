@@ -15,7 +15,7 @@ A voice advisor for single-player [0 A.D.](https://play0ad.com) matches. Fixed r
 
 It works with any OpenAI-compatible API for the language model, speech-to-text and text-to-speech: a cloud provider, or a server on your own machine. After each match it writes a short review, and a local [analytics hub](https://maximiliancw.github.io/zeroAiD/hub/) charts your matches over time.
 
-zeroAiD is an unofficial fan project, not affiliated with Wildfire Games. It sees only what you see and does nothing in multiplayer; see [Privacy and fair play](https://maximiliancw.github.io/zeroAiD/privacy/).
+zeroAiD is an unofficial fan project, not affiliated with or endorsed by Wildfire Games. It sees only what you see and does nothing in multiplayer; see [Privacy and fair play](https://maximiliancw.github.io/zeroAiD/privacy/). Mods are discussed in the [Game Modification](https://wildfiregames.com/forum/forum/18-game-modification/) section of the 0 A.D. forum.
 
 > STATUS: WORK IN PROGRESS. Tested on macOS with 0 A.D. 0.28.0. Windows and Linux are untested; reports welcome.
 

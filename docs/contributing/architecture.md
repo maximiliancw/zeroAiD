@@ -5,7 +5,7 @@ zeroAiD has two halves that never talk to each other directly. They exchange sma
 - **The mod** is JavaScript that runs inside 0 A.D. It writes a snapshot of what the player can see and shows the advisor's lines in the game chat. It holds no logic beyond that.
 - **The program** is Python that runs outside the game. It reads the snapshots, decides what to say and writes it back. All advisor logic lives here.
 
-The game's mod API has no network, socket or process access. Files in the game's `moddata` folder are the only channel, which is why the design is file-based. The exact files are in [The mod and its files](mod.md).
+The game's mod API (see the [0 A.D. source](https://gitea.wildfiregames.com/0ad/0ad)) has no network, socket or process access. Files in the game's `moddata` folder are the only channel, which is why the design is file-based. The exact files are in [The mod and its files](mod.md).
 
 ## Data flow
 

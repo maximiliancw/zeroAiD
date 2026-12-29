@@ -224,8 +224,12 @@ def exchange_dir(game: Path) -> Path:
     return game / "mods" / "user" / "moddata" / "zeroaid"
 
 
+def parse(text: str) -> Config:
+    return Config.model_validate(tomllib.loads(text))
+
+
 def load(path: Path) -> Config:
-    return Config.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
+    return parse(path.read_text(encoding="utf-8"))
 
 
 def game_dir_in(path: Path) -> Path | None:

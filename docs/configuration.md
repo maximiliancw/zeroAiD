@@ -1,6 +1,6 @@
 # Configuration
 
-zeroAiD reads one TOML file. `zeroaid init` writes a commented starting file at the path below; you fill in the endpoints.
+zeroAiD reads one TOML file. `zeroaid init` asks for your endpoints and writes the file at the path below, with every key explained in a comment. `zeroaid init --defaults` writes the commented template to fill in by hand. DeepSeek's speech tools (`api = "deepseek"`, see [below](#reasoning-models-and-deepseek)) are a manual edit.
 
 ## Where the file lives
 

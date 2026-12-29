@@ -526,6 +526,52 @@ def test_run_reports_a_keychain_failure_instead_of_a_traceback(tmp_path, monkeyp
     assert "keychain" in capsys.readouterr().out
 
 
+def scripted(monkeypatch, answers):
+    """Make `init` believe it runs on a terminal and feed it these answers."""
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    answers = list(answers)
+    monkeypatch.setattr("builtins.input", lambda prompt: answers.pop(0))
+    return answers
+
+
+def test_init_on_a_terminal_cloud_with_keychain_and_voice(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    path = tmp_path / "config.toml"
+    scripted(
+        monkeypatch,
+        ["1", "", "gpt-x", "MY_KEY", "zeroaid-openai", "y", "", "whisper", "", "tts", "male"],
+    )
+    assert main(["--config", str(path), "init"]) == 0
+    assert "security add-generic-password -s zeroaid-openai -w" in capsys.readouterr().out
+    text = path.read_text()
+    assert text.startswith("# zeroAiD") and "# the model name exactly as your provider" in text
+    cfg = cli.load(path)
+    assert (cfg.llm.base_url, cfg.llm.model) == ("https://api.openai.com/v1", "gpt-x")
+    assert (cfg.stt.model, cfg.tts.model, cfg.tts.voice) == ("whisper", "tts", "male")
+    for ep in (cfg.llm, cfg.stt, cfg.tts):
+        assert (ep.api_key_env, ep.api_key_keychain) == ("MY_KEY", "zeroaid-openai")
+
+
+def test_init_on_a_terminal_local_without_voice(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.sys, "platform", "linux")  # no keychain question
+    path = tmp_path / "config.toml"
+    left = scripted(monkeypatch, ["2", "", "", "", "n"])
+    assert main(["--config", str(path), "init"]) == 0
+    assert left == [] and "<angle brackets>" in capsys.readouterr().out  # the model was skipped
+    text = path.read_text()
+    cfg = cli.load(path)
+    assert not cfg.voice and cfg.stt is None and "\n[stt]\n" not in text
+    assert (cfg.llm.base_url, cfg.llm.api_key_env) == ("http://localhost:8080/v1", "OPENAI_API_KEY")
+    assert "voice = false  # false:" in text
+
+
+def test_init_defaults_writes_the_template_without_asking(tmp_path, monkeypatch):
+    scripted(monkeypatch, [])  # any question would fail on pop()
+    path = tmp_path / "config.toml"
+    assert main(["--config", str(path), "init", "--defaults"]) == 0
+    assert path.read_text() == cli.TEMPLATE.read_text(encoding="utf-8")
+
+
 def test_init_writes_a_valid_commented_config_once(tmp_path, capsys):
     path = tmp_path / "deeper" / "config.toml"
     assert main(["--config", str(path), "init"]) == 0

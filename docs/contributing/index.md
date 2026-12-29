@@ -10,11 +10,11 @@ You need [uv](https://docs.astral.sh/uv/) and, for the mod tests, Node.js. Pytho
 git clone https://github.com/maximiliancw/zeroAiD
 cd zeroAiD
 uv sync
-prek install
+uv run prek install
 uv tool install --editable .
 ```
 
-`uv sync` installs the project and the dev tools. `prek install` registers the commit hook, which runs `ruff check`, `ruff format --check` and `ty check`. `uv tool install --editable .` puts a `zeroaid` command on your path that runs your working copy.
+`uv sync` installs the project and the dev tools, `prek` among them. `uv run prek install` registers the commit hook, which runs `ruff check`, `ruff format --check` and `ty check`. `uv tool install --editable .` puts a `zeroaid` command on your path that runs your working copy.
 
 ## The gate
 
@@ -68,4 +68,4 @@ uv run --only-group docs zensical build --clean --strict
 
 ## CI
 
-Two GitHub Actions workflows run in `.github/workflows/`. `ci.yml` runs on every pull request and every push to `main`: format check, lint, type check and the tests on Python 3.12, 3.13 and 3.14 on Linux. `docs.yml` builds the site with `--strict` on every push to `main` and publishes it to GitHub Pages.
+The GitHub Actions workflows in `.github/workflows/` run the gate on every pull request and push to `main`, audit the workflows and dependencies, build and publish this site, and release to PyPI from a tag. [Testing](testing.md#ci) lists them with what each one does.

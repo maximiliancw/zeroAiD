@@ -2,7 +2,7 @@
 
 ## `zeroaid check`
 
-Run this first. It tests each part of the setup and prints one line per test:
+Run this first. It tests each part of the setup and prints one line per test. Each endpoint gets one short request, which a cloud provider bills like any other call.
 
 ```text
 PASS  0 A.D. mods folder: /path/to/0ad/mods
@@ -24,6 +24,7 @@ PASS  speech-to-text: ''
 | text-to-speech | `[tts]` can speak a word. | The same. Check `voice`, `model`, `api`. |
 | speech-to-text | `[stt]` can transcribe a second of silence. | The same. |
 | voice | The speech keys could not be read. | A keychain entry is missing or locked. See [API keys](configuration.md#api-keys). |
+| LLM API key, STT API key, TTS API key | Shown only as `FAIL  ... withheld from <url>: use https or a loopback host`: the endpoint is plain `http` and not on your machine, so the key is not sent. | Use an `https` URL or a loopback address such as `localhost`. See [API keys](configuration.md#api-keys). |
 
 A config with an unknown key prints `FAIL  Invalid config <path>` and the offending key.
 
@@ -51,6 +52,7 @@ A config with an unknown key prints `FAIL  Invalid config <path>` and the offend
 - Check the API key. An endpoint that rejects the key looks the same as one that is down. See [API keys](configuration.md#api-keys).
 - A slow model times out. Raise `llm_timeout` (spoken answers), `tip_timeout` (tips, civ brief) or `audio_timeout` (speech).
 - During a match, a failed question is answered with "The advisor is unavailable, Your Highness. Alerts continue." Alerts do not use the model, so they keep working.
+- A failed transcription is answered with "I could not understand you, Your Highness. Speech recognition is unavailable.": the `[stt]` endpoint did not answer. The same checks apply.
 
 ### No microphone permission
 
@@ -67,7 +69,7 @@ If the log says `state.json is not v4: run zeroaid install-mod`, the mod in the 
 
 ### The advisor is already running
 
-`zeroaid is already running (see: zeroaid status).` means another advisor holds the single-instance lock, a file named `zeroaid.lock` in your config folder. The operating system drops the lock when the advisor exits or dies. Normally this is the service, or a copy you started by hand.
+`zeroaid is already running (see: zeroaid status).` means another advisor holds the single-instance lock, a file named `zeroaid.lock` in the default config folder (it stays there even with `--config`). The operating system drops the lock when the advisor exits or dies. Normally this is the service, or a copy you started by hand.
 
 - Run `zeroaid status`. If it says `Advisor: running`, nothing is wrong. That advisor serves your match.
 - If you started `zeroaid run` by hand, the service finds it running and stays out of the way. That is intended.
@@ -84,7 +86,7 @@ The advisor reads the config when it starts. Close the game and run `zeroaid ins
 
 ## Where to look
 
-**`zeroaid status`** shows whether the advisor service is registered, whether the advisor runs, whether the hub is registered and reachable, and the last 10 lines of the log.
+**`zeroaid status`** shows whether the advisor service is registered, whether the advisor runs, whether the hub is registered and reachable (`--port <n>` for a hub on another port), and the last 10 lines of the log.
 
 **The service log.** The log is where the advisor prints what it does and why a call failed.
 
@@ -96,7 +98,7 @@ The advisor reads the config when it starts. Close the game and run `zeroaid ins
 
 When a macOS service log passes 10 MB, it moves to `<name>.log.1` when the advisor exits, and the next launch begins a new file. The hub log is not rotated; delete it if it grows.
 
-**`advisor.jsonl`** sits beside your config. It has one line per tip, answer and civ brief, with the game time, the mode, the latency, and the token counts. A tip that had nothing to say is logged too. Use it to see whether the model answered, and how long it took. It grows by about a kilobyte per tip or answer and is never rotated, because the hub reads all of it.
+**`advisor.jsonl`** sits beside your config, one line per tip, answer and civ brief, with the game time, the mode, the latency and the token counts. A tip that had nothing to say is logged too. Use it to see whether the model answered, and how long it took. What it stores and how it grows is in [Privacy](privacy.md#what-is-stored-locally).
 
 **Run it by hand.** To see the output live, run `zeroaid run` in a terminal before the match starts. The service then stays out of the way. It prints the connection state ("Waiting for a 0 A.D. match", "Connected to the match", "No game updates for 10 s") and every line it says. A failure in one snapshot, in the review or in a call to the model is logged as a warning (at most once a minute) and does not stop the advisor.
 

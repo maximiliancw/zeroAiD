@@ -4,8 +4,10 @@ zeroAiD is an advisor for single-player [0 A.D.](https://play0ad.com) matches. I
 
 It works with any OpenAI-compatible API for the language model, speech-to-text and text-to-speech. You can use a cloud provider or a server on your own machine.
 
+zeroAiD is an unofficial fan project. It is not affiliated with or endorsed by Wildfire Games, the makers of 0 A.D.
+
 !!! warning "Work in progress"
-    zeroAiD is tested on macOS with 0 A.D. 0.28.0. Windows and Linux are community-tested: they should work, but expect rough edges. [Open an issue](https://github.com/maximiliancw/zeroAiD/issues) if you hit one.
+    zeroAiD is tested on macOS with 0 A.D. 0.28.0. Windows and Linux are untested: the code is there, but nobody has run it yet. Reports are welcome; [open an issue](https://github.com/maximiliancw/zeroAiD/issues) with what you saw.
 
 ## What it does
 
@@ -22,7 +24,7 @@ The advisor compares you with Petra, the game's built-in AI. It knows how fast P
 zeroAiD has two parts: a small mod inside the game and a program, `zeroaid`, that runs next to it.
 
 ```mermaid
-flowchart LR
+flowchart TB
     game["0 A.D. with the zeroaid mod"]
     state[("state.json")]
     prog["zeroaid program"]

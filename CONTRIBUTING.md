@@ -2,7 +2,7 @@
 
 Thanks for helping. The full guide is in the [contributor docs](https://maximiliancw.github.io/zeroAiD/contributing/).
 
-- Set up with `uv sync`, `prek install` and `uv tool install --editable .`.
+- Set up with `uv sync`, `uv run prek install` and `uv tool install --editable .`.
 - Before you push, run the gate. All four commands must pass:
 
   ```sh

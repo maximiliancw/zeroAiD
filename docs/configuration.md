@@ -1,6 +1,6 @@
 # Configuration
 
-zeroAiD reads one TOML file. You write it yourself; nothing creates it for you.
+zeroAiD reads one TOML file. `zeroaid init` writes a commented starting file at the path below; you fill in the endpoints.
 
 ## Where the file lives
 
@@ -10,7 +10,7 @@ zeroAiD reads one TOML file. You write it yourself; nothing creates it for you.
 | Windows | `%APPDATA%\zeroaid\config.toml` |
 | Linux | `$XDG_CONFIG_HOME/zeroaid/config.toml` (default `~/.config/zeroaid/config.toml`) |
 
-`zeroaid --help` prints the path for your machine. Your reviews (`reviews/`), the advisor log (`advisor.jsonl`) and the single-instance lock file (`zeroaid.lock`) are kept in the same folder.
+`zeroaid --help` prints the path for your machine. Your reviews (`reviews/`) and the advisor log (`advisor.jsonl`) are kept in the same folder. The single-instance lock file, `zeroaid.lock`, always sits in this default folder, even when `--config` points elsewhere: there is one advisor per machine.
 
 After you change the file, run `zeroaid check` to test it. The advisor reads the config when it starts, so a change applies from the next match. To restart a running advisor, close the game and run `zeroaid install` again (on Windows, log out and in).
 
@@ -103,6 +103,7 @@ All three share these keys.
 | `api_key_env` | `"OPENAI_API_KEY"` | The environment variable that holds the API key. |
 | `api_key_keychain` | none | A macOS keychain service name. Wins over `api_key_env`. |
 | `reasoning` | `false` | `[llm]` only. The server leaves `<think>` blocks in the reply: hold speech until the model has finished thinking. |
+| `max_tokens` | unset | `[llm]` only. Caps a reply; unset sends nothing and the server's default applies. DeepSeek and local servers count thinking tokens against it, and a high-effort tip thinks for about 1800 tokens before it writes, so stay above 4096 or tips arrive empty. |
 | `answer_effort` | none | `[llm]` only. Thinking effort for spoken answers: `"off"`, `"low"`, `"high"` or `"max"`. Unset sends nothing. |
 | `tip_effort` | none | `[llm]` only. The same, for tips and the civ brief. |
 
@@ -212,7 +213,7 @@ zeroaid --config ~/zeroaid-local.toml check
 zeroaid --config ~/zeroaid-local.toml run
 ```
 
-The reviews, the advisor log and the hub all live beside the config file in use, so a second config keeps its own history.
+The reviews, the advisor log and the hub all live beside the config file in use, so a second config keeps its own history. The lock file does not move: two configs cannot run two advisors at once.
 
 !!! warning
     The login service that `zeroaid install` registers always uses the default config. `--config` applies to the commands you run yourself, including `zeroaid hub`. To use a second config during matches, run `zeroaid --config <file> run` in a terminal before the match starts. The service then finds the advisor already running and stays out of the way.

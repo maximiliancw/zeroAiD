@@ -61,13 +61,13 @@ Alerts are rules, not the model. Each has a cooldown so it does not nag. Cooldow
 | --- | --- |
 | Attack | One of your units or buildings was hit. One alert per cooldown, naming the most-hit target. |
 | Army | A group of at least `army_min_units` enemy soldiers that you can see is within `army_max_dist` of your buildings. It tells you to gather soldiers at the civic center and ring the bell. One per enemy. |
-| Housing | You are within `housing_margin` of the population cap and fewer than two houses are being built. |
+| Housing | You are within `housing_margin` of the population cap and fewer than two houses are being built. Silent once the cap is the match's population maximum, where houses would not help. |
 | Pace | After 10:00, your population cap is below the size Petra would have reached by its town phase, and no house is being built. Petra's figure is for a map with plenty of wood: on a wood-poor map it is about a quarter lower. |
 | Idle workers | At least `idle_min` workers stand idle. It speaks again sooner if the count grows, and backs off while the same count stays. Silent during and just after a fight. |
-| Idle civic center | In the opening, the civic center trains nothing although you have room and food. |
+| Idle civic center | Between 1:00 and the town phase, the civic center trains nothing although you have room under the cap, at least 50 food and no idle workers. The rule retires for the match once your population has reached Petra's town-phase size. |
 | Banked resources | A resource stays above `float_threshold` for `float_seconds`. It names the biggest pile and, if it can, something to spend it on. |
 | Phase | You can afford the next phase, and your army is ready for the wave that the advance invites. |
-| Income | Your income over the last minute fell by `income_drop` or more compared with the two minutes before. It names the resource that fell most. Silent during and just after a fight. |
+| Income | Your income over the last minute fell by `income_drop` or more compared with the two minutes before, so it needs three minutes of play before it can fire. It names the resource that fell most. Silent during and just after a fight. |
 
 Alerts speak before answers, and answers before tips. A new alert cuts off a tip that is playing, never an answer. After an alert, a tip waits 30 game seconds, and a tip that arrives within 20 seconds of an alert is dropped, so the two do not repeat each other.
 
@@ -75,7 +75,8 @@ Alerts speak before answers, and answers before tips. A new alert cuts off a tip
 
 | Command | What it does |
 | --- | --- |
-| `zeroaid status` | Shows whether the advisor service is registered, whether the advisor is running, whether the hub is registered and reachable, and the last log lines. |
+| `zeroaid init` | Writes a commented starting config file at the default path, or at `--config`. Refuses to overwrite one. |
+| `zeroaid status` | Shows whether the advisor service is registered, whether the advisor is running, whether the hub is registered and reachable, and the last log lines. `--port <n>` checks a hub on another port. |
 | `zeroaid review` | Prints the review of the last finished match. |
 | `zeroaid check` | Tests the mod install, the game config, and each endpoint. See [Troubleshooting](troubleshooting.md#zeroaid-check). |
 | `zeroaid run` | Runs the advisor in a terminal. The service does this for you. Add `--exit-when-idle` to exit after 60 seconds without a match. |
@@ -108,7 +109,7 @@ Beside your config file (see [Configuration](configuration.md#where-the-file-liv
 | Reviews | `reviews/<match>.md` |
 | Samples a review is built from (every 30 game seconds, plus each phase change) | `reviews/<match>.jsonl` |
 | Command stats of a match | `reviews/<match>.commands.json` |
-| Every tip, answer and civ brief, with timings | `advisor.jsonl` (about a kilobyte per tip or answer; never rotated, the hub reads all of it) |
+| Every tip, answer and civ brief, with timings | `advisor.jsonl` |
 
 The match id is a timestamp, so a later match sorts after an earlier one.
 

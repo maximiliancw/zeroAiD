@@ -3,6 +3,7 @@ site_name = "zeroAiD"
 site_description = "An LLM advisor for single-player 0 A.D. matches"
 site_url = "https://maximiliancw.github.io/zeroAiD/"
 repo_url = "https://github.com/maximiliancw/zeroAiD"
+edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 nav = [
   { "Home" = "index.md" },
@@ -21,14 +22,26 @@ nav = [
 ]
 
 [project.theme]
+font = false  # system fonts: the site loads nothing from Google
 features = [
   "navigation.sections",
   "navigation.top",
   "navigation.footer",
   "search.highlight",
+  "content.action.edit",
   "content.code.copy",
   "content.tabs.link",
 ]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle = { icon = "material/brightness-7", name = "Switch to dark mode" }
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle = { icon = "material/brightness-4", name = "Switch to light mode" }
 
 [project.markdown_extensions]
 admonition = {}

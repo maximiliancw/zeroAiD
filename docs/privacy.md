@@ -6,7 +6,7 @@ zeroAiD sends data only to the endpoints you put in your config. There is no tel
 
 | Endpoint | What it receives |
 | --- | --- |
-| `[llm]` | A text report of your game as you see it, your recent conversation with the advisor (the last 8 exchanges), and your question if you asked one. |
+| `[llm]` | A text report of your game as you see it, your recent conversation with the advisor (the last 8 exchanges or tips), and your question if you asked one. |
 | `[stt]` | The audio of your question, recorded while you hold the talk key (at most 15 seconds). |
 | `[tts]` | The text of what the advisor says, to be spoken. |
 
@@ -16,7 +16,7 @@ If you use a local server for all three, nothing leaves your machine. If you use
 
 The microphone is open only while you hold the talk key. The audio is held in memory, sent to `[stt]` and not written to disk.
 
-The analytics hub listens on `127.0.0.1` only and never calls the language model.
+The analytics hub listens on `127.0.0.1` only and never calls the language model. Its pages load no fonts or scripts from the internet.
 
 ## What is stored locally
 
@@ -25,7 +25,7 @@ Beside your config file (see [Configuration](configuration.md#where-the-file-liv
 - `advisor.jsonl`: one line per tip, answer and civ brief, with the time, the mode, the latency, the token counts, and the question and the text the advisor said. It grows by about a kilobyte per tip or answer and is never rotated, because the hub reads all of it.
 - `reviews/`: for each match, the sampled numbers (population, workers, phase every 30 game seconds and at each phase change), the review, and the command stats read from the game's own replay file.
 
-Delete these files whenever you like. They are only read by `zeroaid review` and the hub. The game's own files are touched in one place: `zeroaid install` adds the mod to `user.cfg` and keeps a backup next to it.
+Delete these files whenever you like. They are only read by `zeroaid review` and the hub. The game's own files are touched in two places: `zeroaid install` copies the mod into the game's `mods` folder and adds it to `user.cfg`, keeping a backup of that file next to it.
 
 ## Fair play
 

@@ -22,7 +22,7 @@ zeroAiD is an unofficial fan project, not affiliated with Wildfire Games. It see
 ## Quick start
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then `uv tool install zeroaid`.
-2. Run `zeroaid init`. It writes a commented config file and prints its path. Fill in your endpoints; the docs have [complete examples](https://maximiliancw.github.io/zeroAiD/configuration/#example-cloud).
+2. Run `zeroaid init` and answer its questions: where the model runs, the model names, the name of your API key's variable. It writes a commented config file and prints its path; `--defaults` writes the template to fill in by hand instead. The docs have [complete examples](https://maximiliancw.github.io/zeroAiD/configuration/#example-cloud).
 3. Close 0 A.D., then run `zeroaid install`.
 4. Run `zeroaid check`. It sends one short request to each endpoint, which a cloud provider bills like any other call.
 5. Start a single-player match. Hold the talk key to ask a question: `'` on a US keyboard, `Ä` on a German one (the key right of `L`).

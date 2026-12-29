@@ -75,7 +75,7 @@ Alerts speak before answers, and answers before tips. A new alert cuts off a tip
 
 | Command | What it does |
 | --- | --- |
-| `zeroaid init` | Writes a commented starting config file at the default path, or at `--config`. Refuses to overwrite one. |
+| `zeroaid init` | Asks for your endpoints and writes the config file at the default path, or at `--config`. `--defaults` writes the commented template without asking, as does a run without a terminal. Refuses to overwrite a file. |
 | `zeroaid status` | Shows whether the advisor service is registered, whether the advisor is running, whether the hub is registered and reachable, and the last log lines. `--port <n>` checks a hub on another port. |
 | `zeroaid review` | Prints the review of the last finished match. |
 | `zeroaid check` | Tests the mod install, the game config, and each endpoint. See [Troubleshooting](troubleshooting.md#zeroaid-check). |

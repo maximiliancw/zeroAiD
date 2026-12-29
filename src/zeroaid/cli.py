@@ -1,9 +1,11 @@
 """zeroaid command line."""
 
 import argparse
+import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +34,7 @@ from zeroaid.config import (
     game_dir,
     game_dir_in,
     load,
+    parse,
 )
 from zeroaid.voice import RATE, SpeechQueue, Voice
 
@@ -43,14 +46,101 @@ ENABLE_HINT = "In 0 A.D.: Settings → Mod Selection → zeroaid → Enable → 
 TEMPLATE = files("zeroaid") / "config_template.toml"  # what `zeroaid init` writes
 
 
-def init(path: Path) -> int:
-    """Write the commented starting config to `path`, unless a file is there already."""
+OPENAI_URL = "https://api.openai.com/v1"
+
+
+def _ask(question: str, default: str = "") -> str:
+    answer = input(f"{question} [{default}]: " if default else f"{question}: ").strip()
+    return answer or default
+
+
+def _set(text: str, section: str, key: str, value: str | bool) -> str:
+    """Set `key` in `[section]` ("" is the top level) of the template text.
+
+    The key's line is replaced, uncommented if it was one, and the explanation behind it stays.
+    A key the section lacks is added at its end.
+    """
+    lines = text.rstrip("\n").split("\n")
+    start = lines.index(f"[{section}]") + 1 if section else 0
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+    toml_value = json.dumps(value)  # a JSON string or bool is valid TOML
+    for i in range(start, end):
+        if m := re.match(rf"(?:# )?{key} *=[^#]*(#.*)?$", lines[i]):
+            lines[i] = f"{key} = {toml_value}" + (f"  {m[1]}" if m[1] else "")
+            break
+    else:
+        while end > start and not lines[end - 1].strip():  # before the gap to the next section
+            end -= 1
+        lines.insert(end, f"{key} = {toml_value}")
+    return "\n".join(lines) + "\n"
+
+
+def _interview(text: str) -> str:
+    """Ask for the endpoints and write the answers into the template text."""
+    print("Enter accepts the value in brackets.")
+    print("Where does the language model run?")
+    print("  1  OpenAI (cloud)\n  2  a local server such as llama-server")
+    local = _ask("Choice", "1") == "2"
+    llm_url, speech_url = (
+        ("http://localhost:8080/v1", "http://localhost:8000/v1")
+        if local
+        else (OPENAI_URL, OPENAI_URL)
+    )
+    text = _set(text, "llm", "base_url", _ask("Language model base URL", llm_url))
+    if model := _ask("Chat model name, exactly as the provider lists it (Enter to fill in later)"):
+        text = _set(text, "llm", "model", model)
+    env = _ask("Environment variable that holds the API key", "OPENAI_API_KEY")
+    item = ""
+    if sys.platform == "darwin":
+        item = _ask("macOS keychain item to read the key from instead (Enter for none)")
+    if item:
+        print(f"  Store the key there once: security add-generic-password -s {item} -w")
+    for section in (
+        "llm",
+        "stt",
+        "tts",
+    ):  # one key for every endpoint; a cut section takes its lines
+        text = _set(text, section, "api_key_env", env)
+        if item:
+            text = _set(text, section, "api_key_keychain", item)
+    if _ask("Talk to the advisor by voice? (y/n)", "y").lower().startswith("y"):
+        for section, label in (("stt", "Speech-to-text"), ("tts", "Text-to-speech")):
+            text = _set(text, section, "base_url", _ask(f"{label} base URL", speech_url))
+            if model := _ask(f"{label} model (Enter to fill in later)"):
+                text = _set(text, section, "model", model)
+        voice = _ask('Voice: "male", "female" or the server\'s own voice name', "female")
+        text = _set(text, "tts", "voice", voice)
+    else:
+        text = _set(text, "", "voice", False)
+        text = text[: text.index("\n[stt]\n")] + "\n"  # the speech sections end the template
+    return text
+
+
+def init(path: Path, interactive: bool) -> int:
+    """Write the commented starting config to `path`, unless a file is there already.
+
+    Interactive: ask for the endpoints and write the answers into the template, so its
+    explanations stay. Otherwise the template is written as it is.
+    """
     if path.exists():
         print(f"There is already a config file at {path}. Edit it instead.")
         return 1
+    text = TEMPLATE.read_text(encoding="utf-8")
+    if interactive:
+        try:
+            text = _interview(text)
+        except EOFError:  # Ctrl-D
+            print("\nNothing written.")
+            return 1
+        try:
+            parse(text)
+        except ValidationError as e:
+            print(f"The answers do not make a valid config; nothing written:\n{e}")
+            return 2
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
-    print(f"Wrote {path}. Fill in your endpoints and model names, then run `zeroaid check`.")
+    path.write_text(text, encoding="utf-8")
+    todo = "Fill in the values in <angle brackets>, then run" if '"<' in text else "Run"
+    print(f"Wrote {path}. {todo} `zeroaid check`.")
     return 0
 
 
@@ -554,7 +644,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zeroaid", description="LLM advisor for 0 A.D.")
     parser.add_argument("--config", type=Path, help=f"config file (default: {config_path()})")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("init", help="write a commented starting config file")
+    init_parser = sub.add_parser(
+        "init", help="write a starting config file, asking for your endpoints"
+    )
+    init_parser.add_argument(
+        "--defaults", action="store_true", help="write the commented template without asking"
+    )
     run_parser = sub.add_parser("run", help="advise during single-player matches")
     sub.add_parser("check", help="test endpoints, permissions and the mod install")
     sub.add_parser("install-mod", help="copy the zeroaid mod into the 0 A.D. mods folder")
@@ -588,7 +683,7 @@ def main(argv: list[str] | None = None) -> int:
     path = args.config or config_path()
     try:
         if args.command == "init":
-            return init(path)
+            return init(path, interactive=not args.defaults and sys.stdin.isatty())
         if args.command == "install-mod":
             print(f"Installed to {install_mod(_game_folder(path))}. {ENABLE_HINT}")
             return 0

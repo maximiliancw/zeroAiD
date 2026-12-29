@@ -29,7 +29,7 @@ Everything below is typed into a terminal: Terminal on macOS (in Applications, U
     zeroaid init
     ```
 
-    It writes a commented starting file and prints its path. Open that file in a text editor and fill in your endpoints and model names. [Configuration](configuration.md) has complete examples for a cloud provider and for local servers.
+    It asks where your language model runs (OpenAI, or a local server such as `llama-server`), for the model names, for the name of the environment variable that holds your API key (on macOS also a keychain item), and whether you want to talk to the advisor. Enter accepts the suggested value. A model name you do not know yet can be left empty and filled in later. The file it writes explains every key in a comment; `zeroaid init --defaults` writes that commented template without asking, to fill in by hand. [Configuration](configuration.md) has complete examples for a cloud provider and for local servers.
 
 3. Give the advisor your API key. A cloud provider shows it in your account settings, usually under "API keys". zeroAiD reads the key from the environment variable named in the config, `OPENAI_API_KEY` by default. The advisor starts from a background service, so the variable must be set for your user account, not only in one terminal window:
 

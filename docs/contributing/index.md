@@ -36,6 +36,8 @@ zeroaid install-mod
 
 Close 0 A.D. first. The game loads the mod when a match starts, so start a new match to see the change. The file contract between the mod and the program is described in [The mod and its files](mod.md).
 
+The game's own source, including the GUI scripts the mod hooks into, is on [Wildfire Games' Gitea](https://gitea.wildfiregames.com/0ad/0ad). The GitHub mirror is archived, so do not use it. Modding questions go to the forum's [Game Modification](https://wildfiregames.com/forum/forum/18-game-modification/) section.
+
 ## Commits and pull requests
 
 A comment starting with `ponytail:` marks a deliberate shortcut; it names the limit of the shortcut and what to do when that limit is reached. Leave such a comment when you take one, and remove it when you lift it.

@@ -8,6 +8,7 @@ from snapshots import snap
 
 from zeroaid import cli, service
 from zeroaid.cli import install_mod, main
+from zeroaid.config import Config
 from zeroaid.review import Review
 
 
@@ -45,6 +46,7 @@ def test_install_sets_up_mod_config_and_service(tmp_path, monkeypatch):
     registered = []
     monkeypatch.setattr(service, "game_running", lambda: False)
     monkeypatch.setattr(service, "persistent_exe", lambda: Path("/x/zeroaid"))
+    monkeypatch.setattr(Config, "user_cfg", lambda self: tmp_path / "config/user.cfg")
 
     def fake_install(exe, watch):
         registered.append((exe, watch))

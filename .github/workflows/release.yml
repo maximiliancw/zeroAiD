@@ -12,7 +12,7 @@ jobs:
     name: Gate
     permissions:
       contents: read # check out the code
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
 
   build:
     name: Build

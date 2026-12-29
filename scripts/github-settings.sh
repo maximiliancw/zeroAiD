@@ -4,6 +4,11 @@
 set -euo pipefail
 REPO=${1:-maximiliancw/zeroAiD}
 
+echo "Topics for discovery; wiki and projects off so issues and the docs stay the only entry points"
+gh repo edit "$REPO" --enable-wiki=false --enable-projects=false \
+    --add-topic 0ad --add-topic rts --add-topic game-advisor --add-topic llm --add-topic python \
+    --add-topic voice-assistant --add-topic speech-to-text --add-topic text-to-speech
+
 echo "Merging: squash only, auto-merge on, merged branches removed"
 gh api --silent -X PATCH "repos/$REPO" -F allow_auto_merge=true -F delete_branch_on_merge=true \
     -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false \

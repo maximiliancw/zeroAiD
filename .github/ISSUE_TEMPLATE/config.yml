@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/maximiliancw/zeroAiD/security/advisories/new
+    about: Report it privately. It reaches only the maintainer; see SECURITY.md.
+  - name: Documentation
+    url: https://maximiliancw.github.io/zeroAiD/
+    about: Install, configuration, usage, troubleshooting, privacy and fair play.

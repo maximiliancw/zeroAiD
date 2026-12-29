@@ -12,3 +12,4 @@ Thanks for helping. The full guide is in the [contributor docs](https://maximili
 - Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/), for example `fix(mod): drop Gaia attacks`.
 - A pull request needs tests for what it changes, a green gate and updated docs.
 - Report security problems privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
+- The [code of conduct](CODE_OF_CONDUCT.md) applies to issues, pull requests and discussions here.

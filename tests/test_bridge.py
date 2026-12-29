@@ -2,14 +2,16 @@ import json
 import os
 import time
 
-from zeroaid.bridge import ADVICE_SIZE, HISTORY_SECONDS, KEEP_LINES, Bridge
+from zeroaid.bridge import ADVICE_SIZE, FILE_MAX, HISTORY_SECONDS, KEEP_LINES, Bridge
 
 
-def write_state(folder, seq, /, **fields):
-    """Write state.json and stamp its mtime with seq, so every write looks new."""
+def write_state(folder, seq, /, at=None, **fields):
+    """Write state.json and stamp its mtime `at`, by default now + seq, so every write looks new
+    and none older than this run."""
     path = folder / "state.json"
     path.write_text(json.dumps({"v": 4, "seq": seq, "time": float(seq), "match": 1} | fields))
-    os.utime(path, (seq, seq))
+    at = time.time() + seq if at is None else at
+    os.utime(path, (at, at))
 
 
 def started(folder):
@@ -38,7 +40,6 @@ def test_poll_returns_each_new_snapshot_once(tmp_path):
 def test_poll_skips_partial_and_wrong_version_files(tmp_path, caplog):
     bridge = Bridge(tmp_path)
     (tmp_path / "state.json").write_text('{"v": 4, "seq": ')
-    os.utime(tmp_path / "state.json", (1, 1))
     assert bridge.poll() is None
     write_state(tmp_path, 2, v=99)
     assert bridge.poll() is None
@@ -52,8 +53,42 @@ def test_poll_skips_repeated_seq(tmp_path):
     write_state(tmp_path, 5)
     bridge.poll()
     path = tmp_path / "state.json"
-    os.utime(path, (6, 6))
+    os.utime(path, (time.time() + 6, time.time() + 6))
     assert bridge.poll() is None
+
+
+def test_state_left_over_from_before_this_run_is_not_a_match(tmp_path):
+    write_state(tmp_path, 1, at=time.time() - 60)  # the game wrote it a minute before this run
+    bridge = Bridge(tmp_path)
+    assert bridge.poll() is None and bridge.status() == "waiting"
+    write_state(tmp_path, 2, at=time.time() - 3)  # the write that started the service on demand
+    assert bridge.poll()["seq"] == 2
+
+
+def test_a_nested_or_huge_file_is_skipped_not_fatal(tmp_path):
+    bridge = started(tmp_path)
+    (tmp_path / "talk.json").write_text("[" * 100_000)  # json.loads raises RecursionError
+    assert bridge.talk() is None
+    (tmp_path / "state.json").write_text("[" * 100_000)
+    assert bridge.poll() is None
+    write_state(tmp_path, 2)
+    path = tmp_path / "state.json"
+    path.write_text(path.read_text() + " " * FILE_MAX)  # valid JSON, but not the mod's size
+    assert bridge.poll() is None
+    write_state(tmp_path, 3)
+    assert bridge.poll()["seq"] == 3
+
+
+def test_nan_and_infinity_are_not_snapshot_numbers(tmp_path):
+    bridge = started(tmp_path)
+    path = tmp_path / "state.json"
+    for bad in ("NaN", "Infinity"):  # json.loads takes both
+        path.write_text(
+            json.dumps({"v": 4, "seq": 2, "match": 1}).replace("}", f', "time": {bad}}}')
+        )
+        os.utime(path, (time.time() + 2, time.time() + 2))
+        assert bridge.poll() is None
+    assert len(bridge.history) == 1
 
 
 def test_new_match_clears_history(tmp_path):
@@ -148,7 +183,8 @@ def test_rewrite_of_same_snapshot_counts_as_alive_but_not_new(tmp_path):
     write_state(tmp_path, 1)
     assert bridge.poll(now=0.0)
     assert bridge.last_write == 0.0
-    os.utime(tmp_path / "state.json", (5, 5))  # the paused game's heartbeat rewrite
+    beat = time.time() + 5  # the paused game's heartbeat rewrite
+    os.utime(tmp_path / "state.json", (beat, beat))
     assert bridge.poll(now=3.0) is None
     assert bridge.last_write == 3.0
 

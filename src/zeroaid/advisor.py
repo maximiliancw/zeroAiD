@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from openai import omit
 from openai.types.chat import ChatCompletionMessageParam
 
 from zeroaid.config import Endpoint
@@ -120,6 +121,8 @@ class Advisor:
             thinking(endpoint.tip_effort),
         )
         self.client = client or endpoint.client(timeout)
+        # Only a configured cap goes on the wire: None would still be sent as an explicit null.
+        self.max_tokens = omit if endpoint.max_tokens is None else endpoint.max_tokens
         # A tip arrives in one piece after the model has finished thinking, so it needs more
         # time than a streamed answer, whose first sentence comes within seconds.
         self.tip_timeout = tip_timeout  # None: the client's own timeout
@@ -162,6 +165,7 @@ class Advisor:
             model=self.model,
             messages=self._messages(digest, f"The player asks: {question}"),
             stream=True,
+            max_tokens=self.max_tokens,
             extra_body=self.answer_extra,
         )
         raw, shown, spoken = "", "", []
@@ -238,6 +242,7 @@ class Advisor:
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
+            max_tokens=self.max_tokens,
             extra_body=self.tip_extra,
             timeout=self.tip_timeout,
         )

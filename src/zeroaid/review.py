@@ -8,6 +8,7 @@ mid-match, and the review must still cover the whole match.
 
 import json
 import logging
+import math
 import statistics
 from collections.abc import Sequence
 from pathlib import Path
@@ -126,7 +127,16 @@ def _load(line: str) -> dict | None:
         sample = json.loads(line)
     except ValueError:
         return None
-    return sample if isinstance(sample, dict) and SAMPLE_KEYS <= sample.keys() else None
+    if not (isinstance(sample, dict) and SAMPLE_KEYS <= sample.keys()):
+        return None
+    # The numbers every reader does arithmetic on; popCap may be null (no cap known).
+    numbers = (sample["time"], sample["pop"], sample["workers"])
+    return sample if all(finite(v) for v in numbers) else None
+
+
+def finite(value: object) -> bool:
+    """A real number that arithmetic and formatting can take: not None, a string, NaN or inf."""
+    return isinstance(value, int | float) and math.isfinite(value)
 
 
 def read_samples(path: Path) -> list[dict]:
@@ -182,9 +192,9 @@ class Review:
     def _path(self, suffix: str) -> Path:
         return self.folder / f"{self.match}.{suffix}"
 
-    def _earlier(self) -> list[list[dict]]:
+    def _earlier(self, match: int) -> list[list[dict]]:
         """The previous matches' samples, newest first, for the opening checkpoints."""
-        paths = commands.previous(self.folder, "jsonl", self.match)
+        paths = commands.previous(self.folder, "jsonl", match)
         return [rows for path in paths if (rows := read_samples(path))]
 
     def _append(self, sample: dict) -> None:
@@ -213,17 +223,21 @@ class Review:
         self.match = None
 
     def finish(self) -> Path | None:
-        """Render the current match's review; None while it has no samples."""
-        if self.match is None:
+        """Render the current match's review; None while it has no samples.
+
+        Reads `self.match` once: a pause renders on a worker while `add` may move on to the
+        next match, and that render must still describe the match it started with."""
+        match = self.match
+        if match is None:
             return None
-        samples = read_samples(self._path("jsonl"))
+        samples = read_samples(self.folder / f"{match}.jsonl")
         if not samples:
             return None
-        path = self._path("md")
-        stats = commands.stats_for(self.game, self.folder, self.match)
-        previous = commands.history(self.folder, self.match) if stats else ()
+        path = self.folder / f"{match}.md"
+        stats = commands.stats_for(self.game, self.folder, match)
+        previous = commands.history(self.folder, match) if stats else ()
         try:
-            text = render(self.match, samples, stats, previous, self._earlier())
+            text = render(match, samples, stats, previous, self._earlier(match))
             path.write_text(text, encoding="utf-8")
         except OSError as e:  # the samples stay on disk, so the next finish retries
             log.warning("could not write the review %s: %s", path, e)

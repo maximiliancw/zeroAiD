@@ -221,3 +221,23 @@ def test_a_pause_review_is_rendered_again_once_the_match_went_on(tmp_path):
     first.add(snap(600, match=111, pop=40))  # the match went on, then the advisor was killed
     Review(tmp_path).add(snap(0, match=222))
     assert "10:00" in (tmp_path / "111.md").read_text()
+
+
+def test_finish_keeps_rendering_the_match_it_started_with(tmp_path):
+    """A worker's finish must not follow `self.match` to the next match mid-render."""
+    from unittest.mock import patch
+
+    from zeroaid import review as review_mod
+
+    r = review_mod.Review(tmp_path, tmp_path / "game")
+    r.add({"match": 1, "time": 0, "pop": 5})
+    r.add({"match": 1, "time": 600, "pop": 40, "popCap": 60})
+
+    def move_on(*args, **kwargs):
+        r.match = 2  # the polling thread saw the next match while we rendered
+        return render(*args, **kwargs)
+
+    with patch.object(review_mod, "render", move_on):
+        path = r.finish()
+    assert path == tmp_path / "1.md" and path.exists()
+    assert not (tmp_path / "2.md").exists()

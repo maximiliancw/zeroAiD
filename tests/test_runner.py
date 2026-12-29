@@ -527,3 +527,57 @@ def test_a_failing_poll_or_review_does_not_end_the_loop(tmp_path, monkeypatch):
     assert len(polls) >= 2
     monkeypatch.setattr(r.review, "finish", lambda: 1 / 0)
     r.finish_review()
+
+
+def test_a_stream_that_drops_mid_read_is_retried_like_a_timeout(tmp_path):
+    """The SDK wraps only the request: a read timeout while streaming is a raw httpx2 error."""
+    import httpx2
+
+    class MidStreamDrop(FakeAdvisor):
+        calls = 0
+
+        def answer(self, question, report, game_time):
+            self.calls += 1
+            if self.calls == 1:
+                raise httpx2.ReadTimeout("timed out")
+            yield from super().answer(question, report, game_time)
+
+    advisor = MidStreamDrop()
+    r = runner(tmp_path, advisor)
+    feed(r, snap(10))
+    r.ask("What now?")
+    assert advisor.calls == 2
+    assert [kind for kind, _ in chat(r)] == ["answer", "answer"]
+
+
+def test_a_pause_renders_the_review_on_the_pool_not_the_polling_thread(tmp_path):
+    import math
+
+    class StaleBridge:
+        last_write = -math.inf
+
+        def __init__(self):
+            self.snaps = [snap(0), snap(600, pop=40, popCap=60)]
+            self.states = ["ok", "stale"]
+
+        def poll(self):
+            return self.snaps.pop(0) if self.snaps else None
+
+        def status(self):
+            return self.states.pop(0) if self.states else "stale"
+
+        def post(self, kind, text):
+            pass
+
+        def talk(self):
+            return None
+
+    cfg = Config.model_validate(
+        {"voice": False, "game_dir": str(tmp_path), "llm": {"base_url": "x", "model": "m"}}
+    )
+    r = Runner(cfg, advisor=FakeAdvisor(), bridge=StaleBridge(), reviews_dir=tmp_path / "reviews")
+    r.pool = Held()
+    r.loop(idle_exit=0.2)
+    assert not (tmp_path / "reviews/1.md").exists()
+    r.pool.run()
+    assert (tmp_path / "reviews/1.md").exists()

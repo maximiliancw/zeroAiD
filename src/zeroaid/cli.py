@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 import webbrowser
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -15,6 +16,7 @@ from importlib.resources import as_file, files
 from importlib.util import find_spec
 from pathlib import Path
 
+import httpx2
 from openai import APIConnectionError, APITimeoutError
 from pydantic import ValidationError
 
@@ -28,18 +30,36 @@ from zeroaid.config import (
     exchange_dir,
     game_config_file,
     game_dir,
+    game_dir_in,
     load,
 )
 from zeroaid.voice import RATE, SpeechQueue, Voice
 
 log = logging.getLogger("zeroaid")
+# A hiccup on the way, not the endpoint's answer: worth one retry.
+TRANSIENT = (APITimeoutError, APIConnectionError, httpx2.RequestError)
 DOCS = "https://maximiliancw.github.io/zeroAiD/configuration/"
 ENABLE_HINT = "In 0 A.D.: Settings → Mod Selection → zeroaid → Enable → Save and Restart."
+TEMPLATE = files("zeroaid") / "config_template.toml"  # what `zeroaid init` writes
+
+
+def init(path: Path) -> int:
+    """Write the commented starting config to `path`, unless a file is there already."""
+    if path.exists():
+        print(f"There is already a config file at {path}. Edit it instead.")
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"Wrote {path}. Fill in your endpoints and model names, then run `zeroaid check`.")
+    return 0
 
 
 def install_mod(game: Path) -> Path:
     """Copy the packaged mod into the 0 A.D. mods folder."""
     target = game / "mods" / "zeroaid"
+    # A file this version dropped must not linger. A folder that cannot be removed (a symlink, a
+    # file the game holds open on Windows) is copied over, not an error.
+    shutil.rmtree(target, ignore_errors=True)
     with as_file(files("zeroaid") / "mod" / "zeroaid") as source:
         shutil.copytree(source, target, dirs_exist_ok=True)
     return target
@@ -215,12 +235,14 @@ class Runner:
         Only a question the player asked is answered with UNAVAILABLE: a tip that fails is
         dropped silently, since nobody asked for it and the next one comes in a few minutes.
         A timeout or connection error is retried while `retries` allows: the endpoint is fine,
-        the network hiccuped. Only `ask` spends a retry, so a tip never waits twice.
+        the network hiccuped. Only `ask` spends a retry, so a tip never waits twice. A drop
+        while a stream is being read arrives as the raw httpx2 error: the SDK wraps only the
+        request itself.
         """
         try:
             result = fn(*args)
         except Exception as e:  # an endpoint failure must leave alerts running
-            if retries > 0 and isinstance(e, (APITimeoutError, APIConnectionError)):
+            if retries > 0 and isinstance(e, TRANSIENT):
                 return self._guard(
                     fn, *args, announce_failure=announce_failure, retries=retries - 1
                 )
@@ -262,7 +284,8 @@ class Runner:
                     status = state
                     if state == "stale":
                         # Ended or only paused: write what there is, the next finish rewrites it.
-                        self.finish_review()
+                        # On the pool: rendering globs the game's replays, too slow for polling.
+                        self.pool.submit(self.finish_review)
                     print(STATUS[state], flush=True)
                 alive = max(started, self.bridge.last_write)
                 if idle_exit is not None and now - alive > idle_exit:
@@ -278,13 +301,22 @@ def run(cfg: Config, exit_when_idle: bool = False, reviews_dir: Path | None = No
     if lock is None:
         print("zeroaid is already running (see: zeroaid status).", flush=True)
         return 1
-    runner = Runner(cfg, reviews_dir=reviews_dir)
+    try:  # both constructors read their API keys now, so a key problem is one message, not a trace
+        runner = Runner(cfg, reviews_dir=reviews_dir)
+        if cfg.voice:
+            assert cfg.stt and cfg.tts  # guaranteed by Config validation
+            runner.speech = SpeechQueue()
+            ask = lambda question: runner.pool.submit(runner.ask, question)  # noqa: E731
+            runner.voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, runner.speech, ask)
+            runner.voice.start()  # a thread; nothing here touches the audio device yet
+    except (subprocess.SubprocessError, OSError) as e:  # a locked keychain, or a folder
+        lock.close()
+        print(
+            f"Cannot start: {e}. Check the keychain entry and the folders in the config.",
+            flush=True,
+        )
+        return 2
     if cfg.voice:
-        assert cfg.stt and cfg.tts  # guaranteed by Config validation
-        runner.speech = SpeechQueue()
-        ask = lambda question: runner.pool.submit(runner.ask, question)  # noqa: E731
-        runner.voice = Voice(cfg.stt, cfg.tts, cfg.audio_timeout, runner.speech, ask)
-        runner.voice.start()
         print("In a match, hold the talk key (right of L; Ä on German keyboards).", flush=True)
     try:
         runner.loop(service.IDLE_EXIT if exit_when_idle else None)
@@ -399,7 +431,8 @@ def uninstall(path: Path) -> int:
     try:
         cfg = load(path) if path.exists() else None
     except ValueError:  # invalid TOML or config; a broken config must not block removal
-        cfg = None
+        found = game_dir_in(path)  # but its game folder may still be readable
+        cfg = Config.model_construct(game_dir=found) if found else None
     user_cfg = cfg.user_cfg() if cfg else game_config_file()
     for file in service.uninstall_service() + service.uninstall_hub_service():
         print(f"Removed {file}")
@@ -411,7 +444,7 @@ def uninstall(path: Path) -> int:
     return 0
 
 
-def status() -> int:
+def status(port: int = service.HUB_PORT) -> int:
     file = service.service_file()
     lock = service.acquire_lock()
     if lock:
@@ -421,8 +454,8 @@ def status() -> int:
     hub_file = service.hub_service_file()
     print(
         f"Hub: {'registered' if hub_file.exists() else 'not registered'}, "
-        f"{'reachable' if service.port_open(service.HUB_PORT) else 'not reachable'} "
-        f"at http://127.0.0.1:{service.HUB_PORT}"
+        f"{'reachable' if service.hub_alive(port) else 'not reachable'} "
+        f"at http://127.0.0.1:{port}"
     )
     if (log := service.log_file()) and log.exists():
         print(f"Last log lines ({log}):")
@@ -437,7 +470,7 @@ def wait_for_port(port: int, proc: subprocess.Popen, timeout: float = HUB_START_
     """Poll until the hub accepts connections; False if it exits or times out first."""
     deadline = time.monotonic() + timeout
     while proc.poll() is None and time.monotonic() < deadline:
-        if service.port_open(port):
+        if service.hub_alive(port):
             return True
         time.sleep(0.3)
     return False
@@ -462,7 +495,10 @@ def hub(path: Path, port: int, headless: bool, install: bool, uninstall: bool) -
         print(f"Service {'loaded' if loaded else 'written but not loaded'}: {file}")
         print(f"The hub runs at login: {url}")
         return 0 if loaded else 1
-    if service.port_open(port):  # the login service, or an earlier run: Streamlit could not bind
+    if service.hub_alive(port):  # the login service, or an earlier run: Streamlit could not bind
+        if path != config_path():  # that hub shows another config's history, not this one's
+            print(f"A hub already runs at {url}. Pick another port for this config: --port")
+            return 1
         print(f"Hub already running: {url}", flush=True)
         if not headless:
             webbrowser.open(url)
@@ -473,8 +509,15 @@ def hub(path: Path, port: int, headless: bool, install: bool, uninstall: bool) -
             *("-m", "streamlit", "run", str(app)),
             *("--server.address", "127.0.0.1", "--server.port", str(port)),
             *("--server.headless", "true", "--browser.gatherUsageStats", "false"),
+            # Only these Host headers reach the app: a page on another site cannot point a name
+            # it controls at 127.0.0.1 and talk to the websocket (DNS rebinding).
+            *("--server.allowedHosts", "127.0.0.1", "--server.allowedHosts", "localhost"),
+            *("--client.toolbarMode", "minimal"),
         ]
-        proc = subprocess.Popen(cmd, env={**os.environ, "ZEROAID_CONFIG": str(path)})
+        # Streamlit also reads .streamlit/config.toml from the cwd: not from where the shell is.
+        proc = subprocess.Popen(
+            cmd, cwd=app.parent, env={**os.environ, "ZEROAID_CONFIG": str(path.absolute())}
+        )
         try:
             if wait_for_port(port, proc):
                 print(f"Hub: {url}", flush=True)
@@ -511,6 +554,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zeroaid", description="LLM advisor for 0 A.D.")
     parser.add_argument("--config", type=Path, help=f"config file (default: {config_path()})")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("init", help="write a commented starting config file")
     run_parser = sub.add_parser("run", help="advise during single-player matches")
     sub.add_parser("check", help="test endpoints, permissions and the mod install")
     sub.add_parser("install-mod", help="copy the zeroaid mod into the 0 A.D. mods folder")
@@ -521,14 +565,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub.add_parser("install", help="install the mod, enable it and start the advisor with matches")
     sub.add_parser("uninstall", help="remove the service, the mod and its game config entry")
-    sub.add_parser("status", help="show whether the advisor runs, and its last log lines")
-    hub_parser = sub.add_parser("hub", help="open the analytics hub (local web app)")
-    hub_parser.add_argument(
-        "--port",
-        type=int,
-        default=service.HUB_PORT,
-        help=f"listen port (default {service.HUB_PORT})",
+    status_parser = sub.add_parser(
+        "status", help="show whether the advisor runs, and its last log lines"
     )
+    hub_parser = sub.add_parser("hub", help="open the analytics hub (local web app)")
+    for p in (hub_parser, status_parser):
+        p.add_argument(
+            "--port",
+            type=int,
+            default=service.HUB_PORT,
+            help=f"the hub's listen port (default {service.HUB_PORT})",
+        )
     hub_parser.add_argument("--headless", action="store_true", help="do not open the browser")
     hub_mode = hub_parser.add_mutually_exclusive_group()
     hub_mode.add_argument("--install", action="store_true", help="start the hub at login")
@@ -540,6 +587,8 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     path = args.config or config_path()
     try:
+        if args.command == "init":
+            return init(path)
         if args.command == "install-mod":
             print(f"Installed to {install_mod(_game_folder(path))}. {ENABLE_HINT}")
             return 0
@@ -548,13 +597,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "uninstall":
             return uninstall(path)
         if args.command == "status":
-            return status()
+            return status(args.port)
         if args.command == "hub":
             return hub(path, args.port, args.headless, args.install, args.uninstall)
         if args.command == "review":
             return show_review(review.folder(path))
         if not path.exists():
-            print(f"No config file at {path}. See {DOCS} for an example.")
+            print(f"No config file at {path}. Run `zeroaid init` to create one; see {DOCS}.")
             return 2
         cfg = load(path)
         if args.command == "check":
@@ -562,6 +611,6 @@ def main(argv: list[str] | None = None) -> int:
         return run(cfg, args.exit_when_idle, review.folder(path))
     except KeyboardInterrupt:
         return 0
-    except ValidationError as e:
+    except (ValidationError, tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         print(f"{'FAIL  ' if args.command == 'check' else ''}Invalid config {path}:\n{e}")
         return 2

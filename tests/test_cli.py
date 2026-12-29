@@ -14,7 +14,10 @@ from zeroaid.review import Review
 def test_install_mod_copies_packaged_mod(tmp_path):
     target = install_mod(tmp_path)
     assert target == tmp_path / "mods/zeroaid"
-    assert json.loads((target / "mod.json").read_text())["name"] == "zeroaid"
+    meta = json.loads((target / "mod.json").read_text())
+    assert meta["name"] == "zeroaid"
+    # A GUI-only mod: without this the engine treats it as gameplay and blocks multiplayer joins.
+    assert meta["ignoreInCompatibilityChecks"] is True
     assert (target / "gui/session/zeroaid.js").is_file()
 
 
@@ -165,6 +168,16 @@ def test_check_reports_a_failing_keychain_and_an_unknown_key(tmp_path, monkeypat
     assert "FAIL  Invalid config" in capsys.readouterr().out
 
 
+def test_unparsable_config_is_reported_like_an_invalid_one(tmp_path, capsys):
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("[llm\n")  # not TOML
+    assert main(["--config", str(cfg), "check"]) == 2
+    assert "FAIL  Invalid config" in capsys.readouterr().out
+    cfg.write_bytes(b"\xff[llm]\n")  # not UTF-8
+    assert main(["--config", str(cfg), "run"]) == 2
+    assert "Invalid config" in capsys.readouterr().out
+
+
 @pytest.fixture
 def lock_in_tmp(tmp_path, monkeypatch):
     """The single-instance lock file lives beside the config: keep it out of the real one."""
@@ -237,8 +250,8 @@ class FakeProc:
 
     started: list = []
 
-    def __init__(self, cmd, env=None):
-        self.cmd, self.env, self.code = cmd, env, None
+    def __init__(self, cmd, cwd=None, env=None):
+        self.cmd, self.cwd, self.env, self.code = cmd, cwd, env, None
         FakeProc.started.append(self)
 
     def poll(self):
@@ -257,7 +270,7 @@ def fake_hub(monkeypatch):
     opened = []
     monkeypatch.setattr(cli.subprocess, "Popen", FakeProc)
     # Nothing listens until the fake Streamlit has been started.
-    monkeypatch.setattr(service, "port_open", lambda port, timeout=0.3: bool(FakeProc.started))
+    monkeypatch.setattr(service, "hub_alive", lambda port, timeout=0.3: bool(FakeProc.started))
     monkeypatch.setattr(cli.webbrowser, "open", opened.append)
     return opened
 
@@ -273,11 +286,21 @@ def test_hub_starts_streamlit_and_opens_the_browser(tmp_path, monkeypatch, capsy
         *("-m", "streamlit", "run", app),
         *("--server.address", "127.0.0.1", "--server.port", "8521"),
         *("--server.headless", "true", "--browser.gatherUsageStats", "false"),
+        *("--server.allowedHosts", "127.0.0.1", "--server.allowedHosts", "localhost"),
+        *("--client.toolbarMode", "minimal"),
     ]
     assert Path(app).parts[-3:] == ("zeroaid", "hub", "app.py")
+    assert proc.cwd == Path(app).parent  # not the shell's cwd, whose .streamlit/ would apply
     assert proc.env["ZEROAID_CONFIG"] == str(config)
     assert opened == ["http://127.0.0.1:8521"]
     assert "http://127.0.0.1:8521" in capsys.readouterr().out
+
+
+def test_hub_passes_a_relative_config_path_as_absolute(tmp_path, monkeypatch):
+    fake_hub(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert main(["--config", "c.toml", "hub", "--headless"]) == 0
+    assert FakeProc.started[0].env["ZEROAID_CONFIG"] == str(tmp_path / "c.toml")
 
 
 def test_hub_headless_keeps_the_browser_closed(tmp_path, monkeypatch):
@@ -289,10 +312,19 @@ def test_hub_headless_keeps_the_browser_closed(tmp_path, monkeypatch):
 
 def test_hub_reuses_a_hub_that_already_listens(tmp_path, monkeypatch, capsys):
     opened = fake_hub(monkeypatch)
-    monkeypatch.setattr(service, "port_open", lambda port, timeout=0.3: True)
-    assert main(["--config", str(tmp_path / "c.toml"), "hub"]) == 0
+    monkeypatch.setattr(service, "hub_alive", lambda port, timeout=0.3: True)
+    monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "c.toml")
+    assert main(["hub"]) == 0
     assert FakeProc.started == [] and opened == ["http://127.0.0.1:8521"]
     assert "already running" in capsys.readouterr().out
+
+
+def test_hub_for_another_config_does_not_open_the_running_one(tmp_path, monkeypatch, capsys):
+    opened = fake_hub(monkeypatch)
+    monkeypatch.setattr(service, "hub_alive", lambda port, timeout=0.3: True)
+    assert main(["--config", str(tmp_path / "other.toml"), "hub"]) == 1
+    assert FakeProc.started == [] and opened == []
+    assert "--port" in capsys.readouterr().out
 
 
 def test_hub_without_streamlit_names_the_extra(tmp_path, monkeypatch, capsys):
@@ -355,7 +387,7 @@ def test_status_shows_the_hub(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(service.sys, "platform", "linux")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
-    monkeypatch.setattr(service, "port_open", lambda port, timeout=0.3: bool(reachable))
+    monkeypatch.setattr(service, "hub_alive", lambda port, timeout=0.3: bool(reachable))
     monkeypatch.setattr(service, "acquire_lock", lambda: None)
     monkeypatch.setattr(service, "log_file", lambda: None)
     assert main(["status"]) == 0
@@ -410,7 +442,7 @@ def test_check_names_an_unreadable_game_config(tmp_path):
 
 
 def test_ctrl_c_ends_a_command_quietly(monkeypatch):
-    def interrupted():
+    def interrupted(port):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "status", interrupted)
@@ -429,3 +461,75 @@ def test_wait_for_port_gives_up_when_the_process_exits():
     proc = FakeProc([])
     proc.code = 1  # Streamlit died on start
     assert not cli.wait_for_port(8521, proc)
+
+
+def test_install_mod_drops_files_a_later_version_removed(tmp_path):
+    from zeroaid.cli import install_mod
+
+    stale = tmp_path / "mods/zeroaid/gone.js"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("old")
+    install_mod(tmp_path)
+    assert not stale.exists() and (tmp_path / "mods/zeroaid/mod.json").exists()
+
+
+def test_install_mod_copies_over_a_folder_it_cannot_remove(tmp_path):
+    from zeroaid.cli import install_mod
+
+    real = tmp_path / "checkout"
+    real.mkdir()
+    (tmp_path / "mods").mkdir()
+    (tmp_path / "mods/zeroaid").symlink_to(real)  # rmtree refuses a symlink
+    install_mod(tmp_path)
+    assert (real / "mod.json").is_file()
+
+
+def test_uninstall_with_a_broken_config_still_finds_a_custom_game_dir(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.toml"
+    custom = tmp_path / "custom"
+    cfg.write_text(f'voice = true\ngame_dir = "{custom}"\n')  # invalid: no [llm]
+    (custom / "mods/zeroaid").mkdir(parents=True)
+    monkeypatch.setattr(service, "game_running", lambda: False)
+    monkeypatch.setattr(service, "uninstall_service", lambda: [])
+    monkeypatch.setattr(service, "uninstall_hub_service", lambda: [])
+    monkeypatch.setattr("zeroaid.cli.game_config_file", lambda: tmp_path / "user.cfg")
+    assert main(["--config", str(cfg), "uninstall"]) == 0
+    assert not (custom / "mods/zeroaid").exists()
+
+
+def test_run_reports_a_keychain_failure_instead_of_a_traceback(tmp_path, monkeypatch, capsys):
+    import subprocess
+
+    from zeroaid import config
+    from zeroaid.config import Config
+
+    class Lock:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(service, "acquire_lock", lambda: Lock())
+
+    def locked(item):
+        raise subprocess.CalledProcessError(44, "security")
+
+    monkeypatch.setattr(config, "_keychain", locked)
+    cfg = Config.model_validate(
+        {
+            "voice": False,
+            "game_dir": str(tmp_path),
+            "llm": {"base_url": "http://localhost:1/v1", "model": "m", "api_key_keychain": "k"},
+        }
+    )
+    assert cli.run(cfg) == 2
+    assert "keychain" in capsys.readouterr().out
+
+
+def test_init_writes_a_valid_commented_config_once(tmp_path, capsys):
+    path = tmp_path / "deeper" / "config.toml"
+    assert main(["--config", str(path), "init"]) == 0
+    assert "Wrote" in capsys.readouterr().out and path.read_text().startswith("# zeroAiD")
+    cfg = cli.load(path)  # the template is a valid config, placeholders and all
+    assert cfg.voice and cfg.stt is not None and cfg.tts is not None
+    path.write_text("mine")
+    assert main(["--config", str(path), "init"]) == 1
+    assert path.read_text() == "mine" and "already" in capsys.readouterr().out

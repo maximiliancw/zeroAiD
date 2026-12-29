@@ -1,11 +1,12 @@
 """Login service, enabling the mod in the game's user.cfg, and the single-instance lock."""
 
 import contextlib
+import http.client
 import os
 import plistlib
 import re
+import shlex
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -20,6 +21,9 @@ HUB_LABEL = f"{LABEL}.hub"
 HUB_PORT = 8521  # the analytics hub's default localhost port
 PORT_TIMEOUT = 0.3  # seconds one connection attempt to a localhost port may take
 HUB_KILL = ["taskkill", "/F", "/T", "/FI", "WINDOWTITLE eq zeroaid hub*"]  # stop the hub only
+# The .cmd files are UTF-8; cmd.exe reads them in the OEM code page unless told otherwise, and a
+# non-ASCII user name in the path would then not be found.
+CMD_HEAD = "@echo off\r\nchcp 65001 >nul\r\n"
 IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exits
 ENABLED = re.compile(r'^(mod\.enabledmods\s*=\s*")([^"]*)(")', re.MULTILINE)
 
@@ -44,6 +48,7 @@ def enable_mod(cfg_text: str, on: bool = True) -> str:
 
 def update_user_cfg(path: Path, on: bool) -> None:
     """Rewrite the game's user.cfg; the first change keeps a backup next to it."""
+    path = path.resolve()  # a symlinked user.cfg stays one: the replace below hits its target
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     backup = path.with_name("user.cfg.zeroaid-backup")
     if path.exists() and not backup.exists():
@@ -133,7 +138,14 @@ def log_file(
 def _launcher(exe: Path, home: Path) -> tuple[Path, str]:
     """The macOS launcher both agents run. macOS shows background items under the program's file
     name ("job.sh" in the feasibility test), so it is named zeroAiD."""
-    return home / "Library/Application Support/zeroaid/zeroAiD", f'#!/bin/sh\nexec "{exe}" "$@"\n'
+    script = f'#!/bin/sh\nexec {shlex.quote(str(exe))} "$@"\n'
+    return home / "Library/Application Support/zeroaid/zeroAiD", script
+
+
+def _unit_word(path: Path) -> str:
+    """One quoted ExecStart word: systemd expands % specifiers and $ variables even in quotes."""
+    text = str(path).replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + text.replace("%", "%%").replace("$", "$$") + '"'
 
 
 def _startup(platform: str, env: Mapping[str, str], home: Path) -> Path:
@@ -170,15 +182,16 @@ def service_files(
         ]
     if platform == "win32":
         startup = _startup(platform, env, home)
-        return [(startup / "zeroAiD.cmd", f'@echo off\r\nstart "zeroaid" /min "{exe}" run\r\n')]
+        return [(startup / "zeroAiD.cmd", f'{CMD_HEAD}start "zeroaid" /min "{exe}" run\r\n')]
     units = config_root(platform, env, home) / "systemd/user"
     path_unit = (
         "[Unit]\nDescription=Start zeroAiD when a 0 A.D. match begins\n\n"
-        f"[Path]\nPathModified={watch}\n\n[Install]\nWantedBy=default.target\n"
+        f"[Path]\nPathModified={str(watch).replace('%', '%%')}\n\n"
+        "[Install]\nWantedBy=default.target\n"
     )
     service_unit = (
         "[Unit]\nDescription=zeroAiD advisor for 0 A.D.\n\n"
-        f'[Service]\nExecStart="{exe}" run --exit-when-idle\n'
+        f"[Service]\nExecStart={_unit_word(exe)} run --exit-when-idle\n"
     )
     return [(units / "zeroaid.path", path_unit), (units / "zeroaid.service", service_unit)]
 
@@ -200,7 +213,9 @@ def hub_service_files(
             "Label": HUB_LABEL,
             "ProgramArguments": [str(launcher), *args],
             "RunAtLoad": True,
-            "KeepAlive": True,
+            # Relaunch a crash, not a clean exit: a hub started by hand holds the port, and the
+            # service then exits 0 instead of being relaunched every ten seconds.
+            "KeepAlive": {"SuccessfulExit": False},
             "StandardOutPath": log,
             "StandardErrorPath": log,
         }
@@ -210,11 +225,11 @@ def hub_service_files(
         ]
     if platform == "win32":
         startup = _startup(platform, env, home)
-        cmd = f'@echo off\r\nstart "zeroaid hub" /min "{exe}" {" ".join(args)}\r\n'
+        cmd = f'{CMD_HEAD}start "zeroaid hub" /min "{exe}" {" ".join(args)}\r\n'
         return [(startup / "zeroAiD Hub.cmd", cmd)]
     unit = (
         "[Unit]\nDescription=zeroAiD analytics hub\n\n"
-        f'[Service]\nExecStart="{exe}" {" ".join(args)}\nRestart=on-failure\n\n'
+        f"[Service]\nExecStart={_unit_word(exe)} {' '.join(args)}\nRestart=on-failure\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
     return [(config_root(platform, env, home) / "systemd/user/zeroaid-hub.service", unit)]
@@ -304,11 +319,16 @@ def uninstall_hub_service() -> list[Path]:
     return _remove([hub_service_file()], "zeroaid-hub.service", HUB_KILL)
 
 
-def port_open(port: int, timeout: float = PORT_TIMEOUT) -> bool:
-    """Whether something accepts connections on this localhost port. Not who: the hub has no
-    authentication and listens on loopback only, so it is not for shared machines."""
+def hub_alive(port: int, timeout: float = PORT_TIMEOUT) -> bool:
+    """Whether a Streamlit hub answers on this localhost port: its health probe, not just a
+    listener, so another program on the port is not taken for a running hub. Connects directly:
+    urllib would send a loopback request through an HTTP_PROXY that does not exempt it."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
-        socket.create_connection(("127.0.0.1", port), timeout).close()
-    except OSError:
-        return False
-    return True
+        conn.request("GET", "/_stcore/health")
+        reply = conn.getresponse()
+        return reply.status == 200 and reply.read(16).strip() == b"ok"
+    except (OSError, ValueError, OverflowError, http.client.HTTPException):
+        return False  # refused, timed out, not HTTP at all, or no valid port
+    finally:
+        conn.close()

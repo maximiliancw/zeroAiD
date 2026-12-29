@@ -50,7 +50,7 @@ def test_macos_agent_starts_on_state_writes_only():
     assert path == HOME / "Library/LaunchAgents/io.github.maximiliancw.zeroaid.plist"
     # macOS names background items after the program file, so the launcher is called zeroAiD.
     assert launcher == HOME / "Library/Application Support/zeroaid/zeroAiD"
-    assert script.startswith("#!/bin/sh\n") and f'exec "{EXE}" "$@"' in script
+    assert script.startswith("#!/bin/sh\n") and f'exec {EXE} "$@"' in script
     plist = plistlib.loads(content.encode())
     assert plist["ProgramArguments"] == [str(launcher), "run", "--exit-when-idle"]
     assert plist["WatchPaths"] == [str(WATCH)]
@@ -71,6 +71,7 @@ def test_windows_starts_at_login_and_idles():
     [(path, content)] = service_files(EXE, WATCH, "win32", {"APPDATA": "/ad"}, HOME)
     assert path == Path("/ad/Microsoft/Windows/Start Menu/Programs/Startup/zeroAiD.cmd")
     assert f'"{EXE}" run' in content and "--exit-when-idle" not in content
+    assert content.startswith("@echo off\r\nchcp 65001 >nul\r\n")  # UTF-8 paths under cmd.exe
 
 
 def test_lock_is_exclusive_until_released(tmp_path, monkeypatch):
@@ -148,11 +149,11 @@ def test_macos_hub_agent_runs_at_login_and_stays_up():
     (path, content), (launcher, script) = hub_service_files(EXE, 9000, "darwin", {}, HOME)
     assert path == HOME / "Library/LaunchAgents/io.github.maximiliancw.zeroaid.hub.plist"
     assert launcher == service_files(EXE, WATCH, "darwin", {}, HOME)[1][0]  # shared launcher
-    assert f'exec "{EXE}" "$@"' in script
+    assert f'exec {EXE} "$@"' in script
     plist = plistlib.loads(content.encode())
     assert plist["Label"] == "io.github.maximiliancw.zeroaid.hub"
     assert plist["ProgramArguments"] == [str(launcher), "hub", "--headless", "--port", "9000"]
-    assert plist["RunAtLoad"] is True and plist["KeepAlive"] is True
+    assert plist["RunAtLoad"] is True and plist["KeepAlive"] == {"SuccessfulExit": False}
     assert plist["StandardOutPath"] == str(HOME / "Library/Logs/zeroaid-hub.log")
 
 
@@ -167,6 +168,7 @@ def test_windows_hub_starts_at_login_in_a_minimised_window():
     [(path, content)] = hub_service_files(EXE, 9000, "win32", {"APPDATA": "/ad"}, HOME)
     assert path == Path("/ad/Microsoft/Windows/Start Menu/Programs/Startup/zeroAiD Hub.cmd")
     assert f'start "zeroaid hub" /min "{EXE}" hub --headless --port 9000' in content
+    assert "chcp 65001 >nul\r\n" in content
 
 
 def test_install_hub_service_writes_and_enables_the_unit(tmp_path, monkeypatch):
@@ -210,12 +212,44 @@ def test_windows_hub_uninstall_spares_the_advisor(monkeypatch):
     assert hub_calls == [["taskkill", "/F", "/T", "/FI", "WINDOWTITLE eq zeroaid hub*"]]
 
 
-def test_port_open_is_false_when_the_connection_fails(monkeypatch):
-    def refuse(*args, **kwargs):
-        raise ConnectionRefusedError
+def test_hub_alive_needs_streamlits_health_answer_not_just_a_listener(monkeypatch):
+    import http.client
 
-    monkeypatch.setattr(service.socket, "create_connection", refuse)
-    assert not service.port_open(8521)
+    answer = {}
+
+    class Conn:
+        def __init__(self, host, port, timeout):
+            assert host == "127.0.0.1"  # connected to directly: an HTTP_PROXY is never asked
+
+        def request(self, method, path):
+            assert (method, path) == ("GET", "/_stcore/health")
+            if "fail" in answer:
+                raise answer["fail"]
+
+        def getresponse(self):
+            if "garbage" in answer:
+                raise http.client.BadStatusLine("SSH-2.0-OpenSSH")  # not HTTP at all
+            return type(
+                "Reply",
+                (),
+                {"status": answer.get("status", 200), "read": lambda s, n: answer["body"]},
+            )()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(service.http.client, "HTTPConnection", Conn)
+    answer["body"] = b"ok"
+    assert service.hub_alive(8521)
+    answer["status"] = 404
+    assert not service.hub_alive(8521)
+    answer.pop("status")
+    answer["body"] = b"<html>some other server</html>"
+    assert not service.hub_alive(8521)
+    answer["garbage"] = True
+    assert not service.hub_alive(8521)
+    answer["fail"] = ConnectionRefusedError()
+    assert not service.hub_alive(8521)
 
 
 def test_rotate_moves_only_a_log_past_the_cap(tmp_path, monkeypatch):
@@ -229,3 +263,23 @@ def test_rotate_moves_only_a_log_past_the_cap(tmp_path, monkeypatch):
     big.write_text("x" * 11)
     service.rotate(big)
     assert not big.exists() and (tmp_path / "big.log.1").read_text() == "x" * 11
+
+
+def test_update_user_cfg_writes_through_a_symlink(tmp_path):
+    target = tmp_path / "real.cfg"
+    target.write_text('x = "1"\n')
+    link = tmp_path / "user.cfg"
+    link.symlink_to(target)
+    update_user_cfg(link, on=True)
+    assert link.is_symlink()
+    assert "zeroaid" in target.read_text()
+
+
+def test_launcher_and_units_quote_odd_install_paths():
+    exe = Path("/Users/Ann O'Neil/my tools/50%/$bin/zeroaid")
+    (_, _), (_, script) = service_files(exe, WATCH, "darwin", {}, HOME)
+    assert "exec '/Users/Ann O'\"'\"'Neil/my tools/50%/$bin/zeroaid' \"$@\"" in script
+    (_, _), (_, unit) = service_files(exe, WATCH, "linux", {}, HOME)
+    assert 'ExecStart="/Users/Ann O\'Neil/my tools/50%%/$$bin/zeroaid" run' in unit
+    ((_, hub_unit),) = hub_service_files(exe, 8501, "linux", {}, HOME)
+    assert 'ExecStart="/Users/Ann O\'Neil/my tools/50%%/$$bin/zeroaid" hub' in hub_unit

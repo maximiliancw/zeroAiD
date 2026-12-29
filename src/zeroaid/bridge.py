@@ -9,6 +9,7 @@ from collections import deque
 from pathlib import Path
 
 from zeroaid.alerts import INCOME_PRIOR, INCOME_RECENT
+from zeroaid.review import finite
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ HISTORY_SECONDS = 2 * (INCOME_RECENT + INCOME_PRIOR)  # income windows with a ma
 # ponytail: assumes about one snapshot per game second, raise if slow game speeds cut history.
 HISTORY_MAX = 2 * int(HISTORY_SECONDS)
 TALK_MIN_GAP = 1.0  # seconds between recordings started from talk.json
+FILE_MAX = 1 << 20  # bytes: the mod's files are a few KB, a bigger one was not written by it
 
 
 class Bridge:
@@ -33,7 +35,7 @@ class Bridge:
         self.folder = folder
         self.session = time.time()
         self.history: deque[dict] = deque(maxlen=HISTORY_MAX)
-        self._mtime = 0.0
+        self._mtime = 0
         self._last_new = 0.0
         self.last_write = -math.inf  # last valid state.json write, incl. paused-game heartbeats
         self._seq = 0
@@ -49,24 +51,35 @@ class Bridge:
         self._warned = False
         folder.mkdir(parents=True, exist_ok=True)
 
+    def _changed(self, name: str, last_ns: int) -> tuple[int, object] | None:
+        """A mod file's mtime (ns) and content once it changed since `last_ns`; None while it is
+        unchanged, absent, bigger than the mod writes, or caught mid-write (retried next poll)."""
+        path = self.folder / name
+        try:
+            info = path.stat()
+            if info.st_mtime_ns == last_ns or info.st_size > FILE_MAX:
+                return None
+            return info.st_mtime_ns, json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return None
+
     def poll(self, now: float | None = None) -> dict | None:
         """Return the snapshot if state.json holds a new one, else None."""
-        path = self.folder / "state.json"
-        try:
-            mtime = path.stat().st_mtime
-            if mtime == self._mtime:
-                return None
-            snap = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None  # absent, or caught mid-write: retry on the next poll
-        self._mtime = mtime
+        if (found := self._changed("state.json", self._mtime)) is None:
+            return None
+        self._mtime, snap = found
+        # A file older than this run is left over from an earlier match, not one in progress;
+        # the mod rewrites every 2 s, so an on-demand start misses one write at most.
+        if self._mtime < (self.session - STALE_AFTER) * 1e9:
+            return None
         if not isinstance(snap, dict) or snap.get("v") != STATE_VERSION:
             if not self._warned:  # once: the mod rewrites the file every few seconds
                 self._warned = True
                 log.warning("state.json is not v%d: run `zeroaid install-mod`", STATE_VERSION)
             return None
         # The mod writes numbers; the file is user-writable, so a wrong type must not reach history.
-        if not all(isinstance(snap.get(k), (int, float)) for k in ("time", "seq", "match")):
+        # NaN and infinity parse as JSON too, and would poison the history windows.
+        if not all(finite(snap.get(k)) for k in ("time", "seq", "match")):
             return None
         self.last_write = time.monotonic() if now is None else now
         if self.history and snap["match"] != self.history[-1]["match"]:
@@ -115,16 +128,11 @@ class Bridge:
 
     def talk(self, now: float | None = None) -> bool | None:
         """The talk key's new state (True down, False up) if talk.json changed, else None."""
-        path = self.folder / "talk.json"
         if not self.history:
             return None  # nothing to match the press against yet: leave it unread, not dropped
-        try:
-            mtime = path.stat().st_mtime_ns
-            if mtime == self._talk_mtime:
-                return None
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        if (found := self._changed("talk.json", self._talk_mtime)) is None:
             return None
+        mtime, data = found
         if (
             not isinstance(data, dict)
             or data.get("v") != VERSION

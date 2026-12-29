@@ -1,0 +1,25 @@
+# zeroAiD configuration. Every key is explained at
+# https://maximiliancw.github.io/zeroAiD/configuration/
+# A key that is not in that list is an error, so `zeroaid check` catches a typo.
+
+# voice = true        # false: alerts and tips in chat only, no talk key; [stt] and [tts] not needed
+# mode = "advisor"    # "advisor" (sparing), "coach" (always the next step) or "teacher" (explains)
+# civ_brief = true    # speak what is special about your civilization when a match starts
+# game_dir = ""       # only if 0 A.D. keeps its user data (the folder with mods/) somewhere unusual
+
+[llm]
+# Any OpenAI-compatible API, cloud or on your own machine (for example http://localhost:8080/v1).
+base_url = "https://api.openai.com/v1"
+model = "<a small, fast chat model>"      # the model name exactly as your provider lists it
+# api_key_env = "OPENAI_API_KEY"         # the environment variable that holds the API key
+# api_key_keychain = "zeroaid-openai"    # macOS: read the key from the keychain instead
+# reasoning = true                       # the model leaves <think> blocks in its replies
+
+[stt]
+base_url = "https://api.openai.com/v1"
+model = "<a transcription model>"
+
+[tts]
+base_url = "https://api.openai.com/v1"
+model = "<a speech model>"
+voice = "female"                          # "male", "female" or the server's own voice name

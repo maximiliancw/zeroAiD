@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
 
+from openai import Omit
+
 from zeroaid.advisor import (
     BRIEF_SYSTEM,
     PLAN_REQUEST,
@@ -344,3 +346,13 @@ def test_the_brief_has_its_own_system_prompt_without_the_answer_rules(tmp_path):
 
 def test_a_factual_question_gets_no_unrequested_recommendation():
     assert "A factual question gets the fact" in SYSTEM
+
+
+def test_a_configured_cap_goes_on_every_request_and_none_sends_nothing(tmp_path):
+    adv, completions = advisor(tmp_path, chunks=["Yes."], content="Scout.")
+    list(adv.answer("Houses?", "# Match", 10.0))
+    adv.tip("# Match", 20.0)
+    assert all(isinstance(c["max_tokens"], Omit) for c in completions.calls)  # the SDK drops it
+    capped = Endpoint(base_url="http://localhost/v1", model="m", max_tokens=4096)
+    Advisor(capped, 15, tmp_path / "log.jsonl", client=adv.client).tip("# Match", 30.0)
+    assert completions.calls[-1]["max_tokens"] == 4096

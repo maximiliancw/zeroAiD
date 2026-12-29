@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from zeroaid.config import Config, config_path, exchange_dir, game_dir, load
+from zeroaid.config import Config, Endpoint, config_path, exchange_dir, game_dir, load
 
 HOME = Path("/home/u")
 LLM = {"base_url": "http://localhost:8080/v1", "model": "m"}
@@ -141,3 +141,17 @@ def test_speech_voice_male_female_or_provider_name():
     assert Speech(base_url="x", model="m", voice="male").voice_id() == "onyx"
     assert Speech(base_url="x", model="m", voice="bm_george").voice_id() == "bm_george"
     assert Speech(**ds, voice="male").voice_id("female") == "stella"  # a name of its own
+
+
+def test_game_dir_expands_the_home_tilde():
+    cfg = Config.model_validate({"voice": False, "game_dir": "~/games/0ad", "llm": LLM})
+    assert cfg.game_dir == Path.home() / "games/0ad"
+
+
+def test_an_empty_game_dir_is_none_not_the_current_directory():
+    assert Config.model_validate({"voice": False, "game_dir": "", "llm": LLM}).game_dir is None
+
+
+def test_max_tokens_must_be_positive():
+    with pytest.raises(ValidationError):
+        Endpoint(base_url="x", model="m", max_tokens=0)

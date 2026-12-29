@@ -13,7 +13,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from openai import OpenAI
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from zeroaid.modes import MODES, Mode
 
@@ -43,6 +43,10 @@ class Endpoint(BaseModel):
     api_key_env: str = "OPENAI_API_KEY"
     api_key_keychain: str | None = None  # macOS keychain service name; wins over api_key_env
     reasoning: bool = False  # LLM only: hold speech until the model closes </think>
+    # LLM only: caps a reply; None sends nothing (server default). DeepSeek and local servers
+    # count thinking tokens against it, and a high-effort tip thinks for about 1800 of them, so a
+    # cap below 4096 leaves tips empty. The timeouts already bound a reply that runs away.
+    max_tokens: int | None = Field(None, gt=0)
     # LLM only, DeepSeek-style thinking per request kind; None sends nothing (server default).
     answer_effort: Literal["off", "low", "high", "max"] | None = None
     tip_effort: Literal["off", "low", "high", "max"] | None = None
@@ -141,6 +145,14 @@ class Config(BaseModel):
     game_dir: Path | None = None
     alerts: AlertConfig = AlertConfig()
 
+    @field_validator("game_dir", mode="before")
+    @classmethod
+    def _expand_home(cls, value):
+        # "" is no folder: validated as a Path it would be "." and name the current directory.
+        if isinstance(value, str | os.PathLike):
+            return Path(value).expanduser() if value != "" else None
+        return value
+
     @model_validator(mode="after")
     def _voice_needs_speech(self) -> "Config":
         if self.voice and (self.stt is None or self.tts is None):
@@ -214,3 +226,13 @@ def exchange_dir(game: Path) -> Path:
 
 def load(path: Path) -> Config:
     return Config.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
+
+
+def game_dir_in(path: Path) -> Path | None:
+    """The game folder a config file names, without validating the rest: `uninstall` must work
+    with a broken config. None when the file names none or cannot be read."""
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8")).get("game_dir")
+    except (OSError, ValueError):
+        return None
+    return Path(str(raw)).expanduser() if raw else None

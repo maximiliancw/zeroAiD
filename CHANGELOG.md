@@ -2,7 +2,7 @@
 
 All notable changes to zeroAiD. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-30
 
 ### Added
 
@@ -27,6 +27,6 @@ All notable changes to zeroAiD. The format follows [Keep a Changelog](https://ke
 
 First release: the 0 A.D. GUI mod, the file bridge, the strategic advisor with spoken and chat answers, the civ brief, the post-match review and the analytics hub.
 
-[Unreleased]: https://github.com/maximiliancw/zeroAiD/compare/v0.2.0...HEAD
+[0.2.1]: https://github.com/maximiliancw/zeroAiD/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/maximiliancw/zeroAiD/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/maximiliancw/zeroAiD/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 [project]
 name = "zeroaid"
-version = "0.1.0"
+version = "0.2.0"
 description = "LLM advisor for 0 A.D.: rule-based alerts, voice questions and strategy tips"
 readme = "README.md"
 license = "MIT"

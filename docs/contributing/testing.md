@@ -100,7 +100,7 @@ The repository settings that GitHub does not read from files are in `scripts/git
 
 ## Release
 
-1. Run `uv version --bump minor` (or `patch`) and merge that change.
+1. Run `uv version --bump minor` (or `patch`), set the same version in `src/zeroaid/mod/zeroaid/mod.json` (`test_version.py` checks that they match), add the release to `CHANGELOG.md`, and merge that change.
 2. Tag the merge commit and push the tag, for example `git tag v0.2.0 && git push origin v0.2.0`.
 3. Approve the `pypi` deployment on the workflow run.
 

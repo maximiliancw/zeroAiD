@@ -46,6 +46,7 @@ To remove it, with the game closed: `zeroaid uninstall`, then `uv tool uninstall
 - [Configuration](https://maximiliancw.github.io/zeroAiD/configuration/): complete examples for DeepSeek, other cloud APIs and local servers, every key.
 - [Playing with the advisor](https://maximiliancw.github.io/zeroAiD/usage/): the talk key, the three modes, what it warns about, reviews.
 - [Analytics hub](https://maximiliancw.github.io/zeroAiD/hub/), [Troubleshooting](https://maximiliancw.github.io/zeroAiD/troubleshooting/), [Privacy and fair play](https://maximiliancw.github.io/zeroAiD/privacy/).
+- [Changelog](CHANGELOG.md): what each release changed.
 
 ## Fair play
 

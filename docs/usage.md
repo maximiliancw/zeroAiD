@@ -19,7 +19,7 @@ When a match ends, the advisor writes a [review](#reviews).
 
 Hold the talk key, speak, and release it. Recording stops after 15 seconds if the release gets lost. A very short press is ignored. A second press within a second of the last one starts once that second has passed.
 
-The default key is the one to the right of `L`: `'` on a US keyboard, `Ä` on a German one. zeroAiD binds it for the session only, and only if you have not chosen a key yourself.
+The default talk key is `Shift+S`, S as in speech. The camera does not scroll while you hold it. The mod's own config file sets the default; a `hotkey.zeroaid.talk` line in your `user.cfg` overrides it.
 
 To use another key, add a line to the game's `user.cfg`, with the game closed:
 
@@ -27,7 +27,7 @@ To use another key, add a line to the game's `user.cfg`, with the game closed:
 hotkey.zeroaid.talk = "F9"
 ```
 
-The value is one of the game's key names, for example `"F9"`, `"Quote"` or `"Ctrl+T"`. Every letter key is already bound by the game, so pick a free one. The `user.cfg` is in:
+The value is one of the game's key names, for example `"F9"`, `"Shift+S"` or `"Ctrl+T"`, named by their position on a US keyboard. Every single letter key is already bound by the game, so pick a free one. The `user.cfg` is in:
 
 | OS | Path |
 | --- | --- |

@@ -522,13 +522,7 @@ else
 	zeroAiDWatch("attack", zeroAiDAttackEvent);
 	zeroAiDWatch("phase", n => ({ "phase": n.phaseName, "state": n.phaseState }));
 	zeroAiDWatch("tribute", n => ({ "from": n.donator, "amounts": n.amounts }));
-	// Every letter key is bound by default; "Quote" (Ä on German keyboards) is free. Bound for
-	// this session only, and only if the player has not chosen a key in user.cfg.
-	if (!Engine.ConfigDB_GetValue("user", "hotkey.zeroaid.talk"))
-	{
-		Engine.ConfigDB_CreateValue("user", "hotkey.zeroaid.talk", "Quote");
-		Engine.ReloadHotkeys();
-	}
+	// The default key, Shift+S, is set in config/zeroaid.cfg; a user.cfg line overrides it.
 	Engine.SetGlobalHotkey("zeroaid.talk", "Press", () => zeroAiDTalk(true));
 	Engine.SetGlobalHotkey("zeroaid.talk", "Release", () => zeroAiDTalk(false));
 	registerSimulationUpdateHandler(zeroAiDUpdate);

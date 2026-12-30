@@ -26,6 +26,7 @@ HUB_KILL = ["taskkill", "/F", "/T", "/FI", "WINDOWTITLE eq zeroaid hub*"]  # sto
 CMD_HEAD = "@echo off\r\nchcp 65001 >nul\r\n"
 IDLE_EXIT = 60.0  # seconds without a snapshot after which an on-demand run exits
 ENABLED = re.compile(r'^(mod\.enabledmods\s*=\s*")([^"]*)(")', re.MULTILINE)
+LEAKED_TALK_KEY = re.compile(r'^hotkey\.zeroaid\.talk\s*=\s*"Quote"\n?', re.MULTILINE)
 
 
 def enabled_mods(cfg_text: str) -> list[str]:
@@ -35,7 +36,13 @@ def enabled_mods(cfg_text: str) -> list[str]:
 
 
 def enable_mod(cfg_text: str, on: bool = True) -> str:
-    """Return user.cfg text with zeroaid added to (on) or removed from mod.enabledmods."""
+    """Return user.cfg text with zeroaid added to (on) or removed from mod.enabledmods.
+
+    Also drops the talk key that mod version 0.1.0 set in the game's user namespace: the
+    game writes that namespace to user.cfg whenever options are saved, so the old default
+    leaked into players' files and would override the current default from config/zeroaid.cfg.
+    """
+    cfg_text = LEAKED_TALK_KEY.sub("", cfg_text)
     match = ENABLED.search(cfg_text)
     if not match:
         if not on:

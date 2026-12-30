@@ -109,7 +109,9 @@ The program ignores a `talk.json` that was already there when it started, becaus
 
 ### The hotkey
 
-The talk key is the hotkey `hotkey.zeroaid.talk`. Every letter key is already bound by 0 A.D., so the mod binds `Quote` (the key right of `L` on a US keyboard, `Ä` on a German one). It does this for the session only, through `Engine.ConfigDB_CreateValue("user", ...)` and `Engine.ReloadHotkeys()`, and only if the player has not set `hotkey.zeroaid.talk` in `user.cfg`. `Engine.SetGlobalHotkey` then reports `Press` and `Release`. The program needs no keyboard permission, because the game reads the key.
+The talk key is the hotkey `hotkey.zeroaid.talk`. 0 A.D. stores hotkeys as scancodes, so a key name means the same physical key on every layout. The mod binds `Shift+S`. No single key works: those with the same legend on every layout are either bound by the game or unreliable (F1 and F4 are media keys on Mac laptops, Caps Lock toggles, Insert, Home and End are missing on laptops), and punctuation keys change their legend with the layout. The game binds no `Shift` + letter combination, and its hotkey resolver fires only the most specific match, so while `Shift+S` is held neither the bare `Shift` modifier hotkeys nor the `S` camera scroll fire.
+
+The default lives in `config/zeroaid.cfg` inside the mod. The game loads `config/<mod>.cfg` from every enabled mod into its mod config layer, below `user.cfg`, so a player's own `hotkey.zeroaid.talk` line wins and the default is never written to disk. Version 0.1.0 set the value from JavaScript into the user namespace instead. The game writes that whole namespace to `user.cfg` whenever the options or hotkeys page saves, which leaked `hotkey.zeroaid.talk = "Quote"` into players' files; `zeroaid install` removes that line. `Engine.SetGlobalHotkey` then reports `Press` and `Release`. The program needs no keyboard permission, because the game reads the key.
 
 ## Silence in multiplayer
 

@@ -36,6 +36,14 @@ def test_enable_mod_adds_missing_line_and_leaves_it_missing_on_removal():
     assert enable_mod('x = "1"\n', on=False) == 'x = "1"\n'
 
 
+def test_enable_mod_drops_the_talk_key_leaked_by_old_versions():
+    leaked = 'hotkey.zeroaid.talk = "Quote"\nmod.enabledmods = "mod public zeroaid"\n'
+    assert enable_mod(leaked) == 'mod.enabledmods = "mod public zeroaid"\n'
+    assert enable_mod(leaked, on=False) == 'mod.enabledmods = "mod public"\n'
+    chosen = 'hotkey.zeroaid.talk = "F9"\nmod.enabledmods = "mod public zeroaid"\n'
+    assert enable_mod(chosen) == chosen, "a key the player chose stays"
+
+
 def test_update_user_cfg_backs_up_once(tmp_path):
     cfg = tmp_path / "user.cfg"
     cfg.write_text('mod.enabledmods = "mod public"\n')

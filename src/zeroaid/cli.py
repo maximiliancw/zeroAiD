@@ -407,7 +407,7 @@ def run(cfg: Config, exit_when_idle: bool = False, reviews_dir: Path | None = No
         )
         return 2
     if cfg.voice:
-        print("In a match, hold the talk key (right of L; Ä on German keyboards).", flush=True)
+        print("In a match, hold the talk key (Shift+S unless you changed it).", flush=True)
     try:
         runner.loop(service.IDLE_EXIT if exit_when_idle else None)
     finally:

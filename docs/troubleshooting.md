@@ -76,7 +76,8 @@ If the log says `state.json is not v4: run zeroaid install-mod`, the mod in the 
 
 ### The talk key does nothing
 
-- The mod binds the key only if `hotkey.zeroaid.talk` is not set. If you set a key in `user.cfg`, check that it is a valid key name, and that the game does not use the same key for something else.
+- The default is `Shift+S`. A `hotkey.zeroaid.talk` line in `user.cfg` overrides it: check that it names a valid key, and that the game does not use the same key for something else.
+- Version 0.1.0 left `hotkey.zeroaid.talk = "Quote"` in `user.cfg`, which still wins over the new default. Run `zeroaid install` again with the game closed, or delete the line.
 - The key only works in a match, and only with `voice = true`.
 - Check `zeroaid status`: the advisor must be running.
 

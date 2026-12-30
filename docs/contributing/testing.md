@@ -88,7 +88,7 @@ Every action is pinned to a commit, and every job gets only the permissions it n
 
 | Workflow | When | What it does |
 | --- | --- | --- |
-| `ci.yml` | pull requests, `main`, releases | `ruff` and `ty`; `pytest` on Ubuntu (Python 3.12 to 3.14), macOS and Windows; builds the wheel, installs it and checks that it carries the mod and its data files. A Windows failure does not block yet. |
+| `ci.yml` | pull requests, `main`, releases | `ruff` and `ty`; `pytest` on Ubuntu (Python 3.12 to 3.14); builds the wheel, installs it and checks that it carries the mod and its data files. macOS is covered by the maintainer's own runs; nobody has run the product on Windows, so CI does not test there. |
 | `security.yml` | pull requests, `main`, weekly | `zizmor` audits the workflows, `uv audit` checks the locked dependencies for known vulnerabilities. |
 | `docs.yml` | pull requests that touch the docs, `main` | Builds this site in strict mode; deploys it from `main`. |
 | `dependabot-automerge.yml` | Dependabot's pull requests | Merges minor and patch updates of the dev tools once the required checks pass. Runtime dependencies and actions wait for a review. |

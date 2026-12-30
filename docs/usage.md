@@ -84,7 +84,7 @@ Alerts speak before answers, and answers before tips. A new alert cuts off a tip
 | `zeroaid install-mod` | Copy only the mod into the game folder. |
 | `zeroaid hub` | Open the [analytics hub](hub.md). |
 
-`--config <file>` goes before the command and works with all of them. See [Several configs](configuration.md#several-configs).
+`--config <file>` goes before the command and works with all of them. See [Several configs](configuration.md#several-configs). `zeroaid --version` (or `-v`) prints the installed version.
 
 ## Reviews
 

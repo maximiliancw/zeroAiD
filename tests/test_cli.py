@@ -1,3 +1,4 @@
+import importlib.metadata
 import json
 import subprocess
 from pathlib import Path
@@ -581,3 +582,10 @@ def test_init_writes_a_valid_commented_config_once(tmp_path, capsys):
     path.write_text("mine")
     assert main(["--config", str(path), "init"]) == 1
     assert path.read_text() == "mine" and "already" in capsys.readouterr().out
+
+
+def test_version_flag_prints_only_the_version(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == importlib.metadata.version("zeroaid")

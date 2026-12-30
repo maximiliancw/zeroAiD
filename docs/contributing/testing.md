@@ -13,7 +13,8 @@ All tests are under `tests/`, one file per module, and use `pytest`.
 | `test_digest.py` | The Markdown report, rendered from recorded snapshots |
 | `test_advisor.py` | LLM calls against a stub client: answers, tips, `NONE` handling |
 | `test_runner.py` | The match loop in `cli.py`: alerts, tips, errors from the endpoints |
-| `test_cli.py` | The subcommands: `init`, `run`, `check`, `install`, `uninstall`, `status`, `hub`, `review` |
+| `test_cli.py` | The subcommands: `init`, `run`, `check`, `install`, `install-mod`, `uninstall`, `status`, `hub`, `review`; the `--version` flag |
+| `test_version.py` | `mod.json` and `pyproject.toml` carry the same version |
 | `test_config.py` | Config parsing, rejected unknown keys, per-OS folders |
 | `test_service.py` | Login service files per OS, `user.cfg` editing, the single-instance lock |
 | `test_voice.py` | Push-to-talk, speech endpoints and the speech priority queue |

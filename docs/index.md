@@ -2,7 +2,7 @@
 
 zeroAiD is an advisor for single-player [0 A.D.](https://play0ad.com) matches. It warns you the moment something needs attention, answers questions you ask out loud, and now and then offers a strategy tip.
 
-It works with any OpenAI-compatible API for the language model, speech-to-text and text-to-speech. You can use a cloud provider or a server on your own machine.
+It needs a language model and speech services. The tested setup is the DeepSeek API, which covers all three with one key; any OpenAI-compatible API or a server on your own machine works too. See [Providers and cost](install.md#providers-and-cost).
 
 zeroAiD is an unofficial fan project. It is not affiliated with, endorsed by or signed by Wildfire Games, the makers of 0 A.D. Their [forum](https://wildfiregames.com/forum/) is the place for questions about the game itself.
 
@@ -55,7 +55,7 @@ zeroAiD only sees what you see. The mod leaves out everything the fog of war hid
 
 ## Where to go next
 
-1. [Install](install.md): requirements and step-by-step setup.
+1. [Install](install.md): requirements, providers and cost, step-by-step setup.
 2. [Configuration](configuration.md): endpoints, API keys, every config key.
 3. [Playing with the advisor](usage.md): the talk key, the three modes, alerts, reviews.
 4. [Analytics hub](hub.md): trends across your matches in a local web app.

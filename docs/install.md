@@ -4,12 +4,39 @@
 
 - **0 A.D. 0.28** or newer, from [play0ad.com](https://play0ad.com/download/).
 - **[uv](https://docs.astral.sh/uv/)**, which installs the `zeroaid` command and brings its own Python (3.12 or newer).
-- **An OpenAI-compatible endpoint** for the language model: a cloud provider, or a local server such as `llama-server`. See [Configuration](configuration.md).
+- **A language model** behind an OpenAI-compatible API: a cloud provider, or a local server such as `llama-server`. See [Providers and cost](#providers-and-cost) below.
 - **A microphone**, if you want to ask questions by voice. Without one, run in [text-only mode](configuration.md#text-only-mode).
-- **Speech endpoints** for speech-to-text and text-to-speech, again cloud or local. Not needed in text-only mode.
+- **Speech services** for speech-to-text and text-to-speech, again cloud or local. Not needed in text-only mode.
 
-!!! note "Local models share the machine with the game"
-    A model server on the same machine competes with 0 A.D. for memory and the GPU. Models with about 8B parameters or fewer suit a 16 GB machine; a cloud endpoint leaves the whole machine to the game.
+## Providers and cost
+
+zeroAiD talks to three endpoints: the language model (`[llm]`), speech-to-text (`[stt]`) and text-to-speech (`[tts]`). Each can come from a different provider.
+
+**Tested: DeepSeek.** The [DeepSeek API](https://platform.deepseek.com/) covers all three with one account and one key, and it is the setup zeroAiD is developed and tested with. [Configuration](configuration.md#reasoning-models-and-deepseek) has the complete example.
+
+**Other cloud providers.** Any OpenAI-compatible chat, transcription and speech endpoint works, including OpenAI itself. They are not tested; if one does not, [open an issue](https://github.com/maximiliancw/zeroAiD/issues).
+
+**On your own machine.** [Local servers](configuration.md#example-local) cost nothing per match but share the machine with the game. Models with about 8B parameters or fewer suit a 16 GB machine; a cloud endpoint leaves the whole machine to the game.
+
+### What a match costs
+
+!!! example "One player's bill, not a price list"
+    Everything in this section is a single example: the maintainer's DeepSeek bill for 1 to 30 December 2026.
+
+The setup: macOS with voice on, `deepseek-flash` as the model (`answer_effort = "low"`, `tip_effort = "high"`), DeepSeek speech-to-text and text-to-speech, and the advisor mode (a tip every three game minutes). The period covers about 32 hours of play on 18 days, including short test runs, with a median match of 31 minutes.
+
+| Endpoint | Usage in the month | Cost |
+| --- | --- | --- |
+| Text-to-speech | 3,721 requests, 325,000 characters | 7.31 USD |
+| Language model | 697 requests, 1.2 M input tokens (17 % cache hits), 0.74 M output tokens including thinking | 0.64 USD |
+| Speech-to-text | 2 requests | < 0.01 USD |
+| **Total** | **about 32 hours of play** | **7.95 USD** |
+
+That is about 0.25 USD per hour of play, or about 0.12 USD for a 30-minute match. Speech is 92 % of it: a spoken line costs more than the thinking behind it. Of the spoken text, alerts made up about 60 %, tips and civilization briefs the rest. A tip costs about half a cent (around 1,900 tokens in, 1,100 out, 200 characters spoken; one tip in seven stays silent), a civilization brief about one cent. In [text-only mode](configuration.md#text-only-mode) only the model remains, about 0.02 USD per hour.
+
+Spoken questions are not measured here: the month had 2 speech-to-text requests, and the advisor log holds no token counts for spoken answers. The month was also a development month with test runs and `zeroaid check` calls in it, prices are DeepSeek's of December 2026 including its off-peak discount, and how many alerts you hear depends on how you play.
+
+What the advisor sends: a question is one speech-to-text, one model and one text-to-speech request. A tip and the civilization brief are one model and one text-to-speech request each. An alert is one text-to-speech request; its text comes from fixed rules. The review is computed from the match data and sends nothing. `zeroaid check` sends one short request to each endpoint.
 
 ## Install zeroAiD
 

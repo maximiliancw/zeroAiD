@@ -5,7 +5,7 @@
 [![PyPI](https://img.shields.io/pypi/v/zeroaid)](https://pypi.org/project/zeroaid/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A voice advisor for single-player [0 A.D.](https://play0ad.com) matches. Fixed rules warn you the instant something needs attention, with no language model in the loop. Hold a key and ask a question; the answer is spoken and shown in the game's chat. Every few minutes the model offers one strategy tip, or stays quiet.
+A voice advisor for single-player [0 A.D.](https://play0ad.com) matches. It watches what you can see, warns you the moment something needs attention, answers the questions you ask out loud, and reviews your game afterwards.
 
 > "We need more houses, Your Highness. Our people have no room."
 >
@@ -13,31 +13,43 @@ A voice advisor for single-player [0 A.D.](https://play0ad.com) matches. Fixed r
 >
 > "Your Highness, our income has fallen to 410 per minute. Our wood fell most."
 
-It works with any OpenAI-compatible API for the language model, speech-to-text and text-to-speech: a cloud provider, or a server on your own machine. After each match it writes a short review, and a local [analytics hub](https://maximiliancw.github.io/zeroAiD/hub/) charts your matches over time.
+> **Work in progress.** Tested on macOS with 0 A.D. 0.28.0 and the DeepSeek API. Windows and Linux are untested; reports are welcome.
 
-zeroAiD is an unofficial fan project, not affiliated with or endorsed by Wildfire Games. It sees only what you see and does nothing in multiplayer; see [Privacy and fair play](https://maximiliancw.github.io/zeroAiD/privacy/). Mods are discussed in the [Game Modification](https://wildfiregames.com/forum/forum/18-game-modification/) section of the 0 A.D. forum.
+## What you get
 
-> STATUS: WORK IN PROGRESS. Tested on macOS with 0 A.D. 0.28.0. Windows and Linux are untested; reports welcome.
+- **Alerts** the instant they matter: an attack on your base, an army nearby, a full population cap, idle workers, banked resources, a falling income. They come from fixed rules, not from a model, so nothing is slow or made up.
+- **Answers.** Hold `Shift+S`, ask ("Why is my wood income low?"), release. The answer is spoken and shown in the game's chat.
+- **Tips.** Every few minutes one strategy tip, measured against Petra, the game's own AI at your difficulty. Or silence, if nothing needs saying.
+- **A civilization brief** at the start of the match.
+- **A review** after each match, and a local [analytics hub](https://maximiliancw.github.io/zeroAiD/hub/) that charts your matches over time.
+
+## What you need
+
+- **0 A.D. 0.28** or newer, and a microphone. Without a microphone there is a [text-only mode](https://maximiliancw.github.io/zeroAiD/configuration/#text-only-mode).
+- **A language model and speech services.** The tested setup is the [DeepSeek API](https://platform.deepseek.com/), which covers all three (chat, speech-to-text, text-to-speech) with one key. Any OpenAI-compatible API works too, as does a server on your own machine. [Providers and cost](https://maximiliancw.github.io/zeroAiD/install/#providers-and-cost) has a worked cost example.
+- **[uv](https://docs.astral.sh/uv/getting-started/installation/)**, which installs the `zeroaid` command and brings its own Python.
 
 ## Quick start
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then `uv tool install zeroaid`.
-2. Run `zeroaid init` and answer its questions: where the model runs, the model names, the name of your API key's variable. It writes a commented config file and prints its path; `--defaults` writes the template to fill in by hand instead. The docs have [complete examples](https://maximiliancw.github.io/zeroAiD/configuration/#example-cloud).
-3. Close 0 A.D., then run `zeroaid install`.
-4. Run `zeroaid check`. It sends one short request to each endpoint, which a cloud provider bills like any other call.
-5. Start a single-player match. Hold the talk key to ask a question: `'` on a US keyboard, `Ä` on a German one (the key right of `L`).
+1. `uv tool install zeroaid`
+2. `zeroaid init`, and answer its questions. It writes a commented config file and prints its path.
+3. Make your API key available to the advisor. The [install guide](https://maximiliancw.github.io/zeroAiD/install/) shows how for each OS.
+4. Close 0 A.D., then `zeroaid install`.
+5. `zeroaid check`. Every line should say `PASS`. It sends one short request to each endpoint, which a cloud provider bills.
+6. Start a single-player match. Hold `Shift+S` and ask a question.
 
-The [install guide](https://maximiliancw.github.io/zeroAiD/install/) covers API keys, local models and the per-OS details.
-
-## Uninstall
-
-With the game closed: `zeroaid uninstall`, then `uv tool uninstall zeroaid`. Your config and match history stay; delete the config folder to remove them.
+To remove it, with the game closed: `zeroaid uninstall`, then `uv tool uninstall zeroaid`.
 
 ## Documentation
 
-https://maximiliancw.github.io/zeroAiD/
+- [Install](https://maximiliancw.github.io/zeroAiD/install/): requirements, step by step, per-OS notes, providers and cost.
+- [Configuration](https://maximiliancw.github.io/zeroAiD/configuration/): complete examples for DeepSeek, other cloud APIs and local servers, every key.
+- [Playing with the advisor](https://maximiliancw.github.io/zeroAiD/usage/): the talk key, the three modes, what it warns about, reviews.
+- [Analytics hub](https://maximiliancw.github.io/zeroAiD/hub/), [Troubleshooting](https://maximiliancw.github.io/zeroAiD/troubleshooting/), [Privacy and fair play](https://maximiliancw.github.io/zeroAiD/privacy/).
 
-It covers install, configuration, usage, the analytics hub, troubleshooting, and privacy and fair play.
+## Fair play
+
+zeroAiD sees only what you see: the mod leaves out everything the fog of war hides, and it does nothing in multiplayer. It is an unofficial fan project, not affiliated with or endorsed by Wildfire Games. Mods are discussed in the [Game Modification](https://wildfiregames.com/forum/forum/18-game-modification/) section of the 0 A.D. forum.
 
 ## Development
 

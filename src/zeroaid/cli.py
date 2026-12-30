@@ -14,6 +14,7 @@ import tomllib
 import webbrowser
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
+from importlib.metadata import version as package_version
 from importlib.resources import as_file, files
 from importlib.util import find_spec
 from pathlib import Path
@@ -642,6 +643,7 @@ def _game_folder(path: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zeroaid", description="LLM advisor for 0 A.D.")
+    parser.add_argument("-v", "--version", action="version", version=package_version("zeroaid"))
     parser.add_argument("--config", type=Path, help=f"config file (default: {config_path()})")
     sub = parser.add_subparsers(dest="command", required=True)
     init_parser = sub.add_parser(

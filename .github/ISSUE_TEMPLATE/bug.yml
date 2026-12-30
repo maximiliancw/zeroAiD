@@ -28,7 +28,7 @@ body:
     id: versions
     attributes:
       label: Operating system, 0 A.D. version, zeroAiD version
-      description: "`uv tool list` shows the zeroAiD version."
-      placeholder: macOS 27, 0 A.D. 0.28.0, zeroAiD 0.1.0
+      description: "`zeroaid --version` (or `uv tool list` on 0.2.0 and older) shows the zeroAiD version."
+      placeholder: macOS 27, 0 A.D. 0.28.0, zeroAiD 0.2.0
     validations:
       required: true

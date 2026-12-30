@@ -1,4 +1,4 @@
-# Push a tag such as v0.1.0 to release. The `pypi` environment waits for the maintainer's approval.
+# Push a tag such as v0.2.0 to release. The `pypi` environment waits for the maintainer's approval.
 name: Release
 on:
   push:
